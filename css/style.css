@@ -353,3 +353,16 @@ body.accent-violet{--accent:#c49aff;--accent-soft:#241a31}
   .community-call-heading{align-items:flex-start;flex-direction:column}
   .community-call-controls .button{flex:1}
 }
+
+
+/* VEYΛORA job application card on the home screen */
+.veyaora-application-card{position:relative;display:flex;align-items:center;gap:20px;margin:26px 0 0;padding:20px 22px;border:1px solid #34443a;border-radius:7px;background:linear-gradient(105deg,#142019 0%,#101820 58%,#111722 100%);box-shadow:inset 3px 0 0 var(--accent);overflow:hidden}
+.veyaora-application-card:after{content:"";position:absolute;top:-75px;right:18%;width:190px;height:190px;border:1px solid #b8ff6115;border-radius:50%;pointer-events:none}
+.application-card-mark{display:grid;place-items:center;position:relative;z-index:1;flex:0 0 52px;width:52px;height:52px;border:1px solid #526849;border-radius:8px;background:#17251b;color:var(--accent);font-size:25px;font-weight:800;letter-spacing:-3px}
+.application-card-mark span{margin-left:2px;font-size:13px;letter-spacing:0}
+.application-card-copy{position:relative;z-index:1;flex:1;min-width:0}
+.application-card-copy .eyebrow{margin-bottom:6px;color:var(--accent)}
+.application-card-copy h2{margin:0;color:#f1f4f6;font-size:clamp(17px,2vw,22px);letter-spacing:-.7px}
+.application-card-copy>p:last-child{margin:6px 0 0;color:#98a6ad;font-size:11px;line-height:1.6}
+.application-card-button{position:relative;z-index:1;flex:0 0 auto;min-width:190px;text-decoration:none}
+@media(max-width:600px){.veyaora-application-card{align-items:flex-start;flex-wrap:wrap;gap:13px;margin-top:20px;padding:16px}.application-card-mark{flex-basis:42px;width:42px;height:42px;font-size:21px}.application-card-copy{flex-basis:calc(100% - 58px)}.application-card-copy h2{font-size:17px}.application-card-copy>p:last-child{font-size:10px}.application-card-button{width:100%;min-width:0;min-height:40px;justify-content:center}}
