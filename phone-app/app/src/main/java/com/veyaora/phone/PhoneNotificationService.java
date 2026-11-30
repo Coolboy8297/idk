@@ -56,7 +56,7 @@ public class PhoneNotificationService extends Service {
         Notification notification;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notification = new Notification.Builder(this, PhoneApplication.SERVICE_CHANNEL)
-                    .setSmallIcon(android.R.drawable.sym_action_chat)
+                    .setSmallIcon(R.drawable.ic_notification_phone)
                     .setContentTitle("VEYΛORA Phone is connected")
                     .setContentText("Listening for private /phone messages")
                     .setContentIntent(pending)
@@ -64,7 +64,7 @@ public class PhoneNotificationService extends Service {
                     .build();
         } else {
             notification = new Notification.Builder(this)
-                    .setSmallIcon(android.R.drawable.sym_action_chat)
+                    .setSmallIcon(R.drawable.ic_notification_phone)
                     .setContentTitle("VEYΛORA Phone is connected")
                     .setContentText("Listening for private /phone messages")
                     .setContentIntent(pending)
@@ -105,7 +105,7 @@ public class PhoneNotificationService extends Service {
         Notification notification;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notification = new Notification.Builder(this, PhoneApplication.MESSAGE_CHANNEL)
-                    .setSmallIcon(android.R.drawable.sym_action_chat)
+                    .setSmallIcon(R.drawable.ic_notification_phone)
                     .setContentTitle("VEYΛORA · " + sender)
                     .setContentText(body)
                     .setStyle(new Notification.BigTextStyle().bigText(body))
@@ -114,7 +114,7 @@ public class PhoneNotificationService extends Service {
                     .build();
         } else {
             notification = new Notification.Builder(this)
-                    .setSmallIcon(android.R.drawable.sym_action_chat)
+                    .setSmallIcon(R.drawable.ic_notification_phone)
                     .setContentTitle("VEYΛORA · " + sender)
                     .setContentText(body)
                     .setAutoCancel(true)
