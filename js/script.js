@@ -1166,8 +1166,10 @@
   const groupPair = (a,b) => [a,b].sort();
   const groupPairKey = (a,b) => groupPair(a,b).join("__");
   function renderGroupInvites() {
-    let host=groupInviteHost;
+    const host=groupInviteHost;
     if(!host) return;
+    host.replaceChildren();
+    host.hidden=incomingGroupCalls.size===0;
     incomingGroupCalls.forEach((invite,id)=>{
       if(host.querySelector('[data-group-invite="'+id+'"]')) return;
       const card=document.createElement("article"); card.className="community-incoming-call"; card.dataset.groupInvite=id;
@@ -1221,15 +1223,28 @@
     const cameraTrack=call.stream.getVideoTracks()[0];
     const outgoingVideo=call.screenTrack||cameraTrack;
     if(outgoingVideo) await videoTransceiver.sender.replaceTrack(outgoingVideo);
-    const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null,senders:[videoTransceiver.sender],videoSender:videoTransceiver.sender};
+    const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null,senders:[videoTransceiver.sender],videoSender:videoTransceiver.sender,remoteStream:new MediaStream()};
     if(audioSender) entry.senders.push(audioSender);
+    // Reserve this peer immediately so the initial snapshot and child_added event
+    // cannot create two peer connections for the same person.
     call.peers.set(peerUid,entry);
     pc.onicecandidate=event=>{
       if(event.candidate) pairRef.child("candidates/"+communityUser.uid).push().set(event.candidate.toJSON()).catch(()=>groupStatus("SIGNALING FAILED."));
     };
     pc.ontrack=event=>{
-      const stream=event.streams?.[0]||new MediaStream([event.track]);
-      call.remoteStreams.set(peerUid,stream); addGroupTile(peerUid,peerName,stream,false);
+      // Some desktop browsers provide an empty event.streams array and fire
+      // audio/video as separate track events. Keep one combined stream per peer.
+      let stream=event.streams?.[0];
+      if(stream) entry.remoteStream=stream;
+      else {
+        stream=entry.remoteStream;
+        if(!stream.getTracks().some(track=>track.id===event.track.id)) stream.addTrack(event.track);
+      }
+      call.remoteStreams.set(peerUid,stream);
+      addGroupTile(peerUid,peerName,stream,false);
+      if(event.track.kind==="video"){
+        event.track.onunmute=()=>addGroupTile(peerUid,peerName,stream,false);
+      }
     };
     pc.onconnectionstatechange=()=>{
       if(pc.connectionState==="connected") groupStatus("CONNECTED · "+call.peers.size+" PEER CONNECTION(S)");
@@ -1283,7 +1298,8 @@
       groupStatus("IN GROUP · "+Object.keys(call.participants).length+"/4");
     });
     call.participantsRef=ref;
-    groupPath(call.id).child("status").on("value",s=>{
+    call.statusRef=groupPath(call.id).child("status");
+    call.statusRef.on("value",s=>{
       if(s.val()==="ended"&&activeGroupCall===call) cleanupGroupCall(false);
     });
   }
@@ -1296,7 +1312,7 @@
       stream=await navigator.mediaDevices.getUserMedia({audio:true,video:callType==="video"});
       const ref=communityDb.ref("groupCalls").push(), id=ref.key, uid=communityUser.uid;
       const profile=groupName();
-      const call=activeGroupCall={id,ref,role:"host",callType,stream,peers:new Map(),remoteStreams:new Map(),participants:{},screenTrack:null};
+      const call=activeGroupCall={id,ref,role:"host",callType,stream,peers:new Map(),remoteStreams:new Map(),participants:{},screenTrack:null,invitedUids:new Set(),statusRef:null};
       call.participants[uid]={name:profile,joinedAt:firebase.database.ServerValue.TIMESTAMP};
       await ref.set({hostUid:uid,hostName:profile,callType,createdAt:firebase.database.ServerValue.TIMESTAMP,status:"active",participants:call.participants});
       groupPanel.hidden=false; $("#community-call-panel").hidden=true;
@@ -1313,6 +1329,7 @@
       await communityDb.ref("groupInvites/"+uid+"/"+call.id).set({
         callerUid:communityUser.uid,callerName:groupName(),callType:call.callType,createdAt:firebase.database.ServerValue.TIMESTAMP
       });
+      call.invitedUids.add(uid);
       groupStatus("INVITE SENT · "+count+"/4 PLAYERS");
     }catch(_){groupStatus("INVITE FAILED · CHECK DATABASE RULES.");}
   }
@@ -1324,7 +1341,7 @@
       const ref=groupPath(id), snap=await ref.once("value"), data=snap.val();
       if(!data||data.status!=="active"||Object.keys(data.participants||{}).length>=4)throw new Error("GROUP IS FULL OR HAS ENDED");
       stream=await navigator.mediaDevices.getUserMedia({audio:true,video:invite.callType==="video"});
-      const call=activeGroupCall={id,ref,role:"member",callType:invite.callType,stream,peers:new Map(),remoteStreams:new Map(),participants:data.participants||{},screenTrack:null};
+      const call=activeGroupCall={id,ref,role:"member",callType:invite.callType,stream,peers:new Map(),remoteStreams:new Map(),participants:data.participants||{},screenTrack:null,invitedUids:new Set(),statusRef:null};
       await ref.child("participants/"+communityUser.uid).set({name:groupName(),joinedAt:firebase.database.ServerValue.TIMESTAMP});
       await communityDb.ref("groupInvites/"+communityUser.uid+"/"+id).remove();
       incomingGroupCalls.delete(id);renderGroupInvites();
@@ -1340,13 +1357,21 @@
   }
   async function cleanupGroupCall(endForEveryone=false) {
     const call=activeGroupCall;if(!call)return;activeGroupCall=null;
-    call.participantsRef?.off();groupPath(call.id).child("status").off();
+    call.participantsRef?.off();call.statusRef?.off();
     for(const peer of call.peers.values()){peer.candidateRef?.off();peer.offerRef?.off();peer.answerRef?.off();peer.pc.close();}
     call.screenTrack?.stop();call.stream?.getTracks().forEach(t=>t.stop());
-    if(endForEveryone&&call.role==="host")await call.ref.child("status").set("ended").catch(()=>{});
-    else await call.ref.child("participants/"+communityUser.uid).remove().catch(()=>{});
-    if(call.role==="host")await call.ref.remove().catch(()=>{});
-    groupPanel.hidden=true;$("#community-group-media").replaceChildren();renderOnlinePlayers(onlinePresenceSnapshot);
+    if(call.role==="host"){
+      await call.ref.child("status").set("ended").catch(()=>{});
+      await Promise.all([...call.invitedUids].map(uid=>communityDb.ref("groupInvites/"+uid+"/"+call.id).remove().catch(()=>{})));
+      await call.ref.remove().catch(()=>{});
+    } else {
+      await call.ref.child("participants/"+communityUser.uid).remove().catch(()=>{});
+    }
+    groupPanel.hidden=true;$("#community-group-media").replaceChildren();
+    $("#community-group-mute").textContent="MUTE MIC";
+    $("#community-group-camera").textContent="CAMERA OFF";
+    $("#community-group-share").textContent="SHARE SCREEN / TAB";
+    renderOnlinePlayers(onlinePresenceSnapshot);
   }
   async function restoreGroupCamera(call, stopTrack=true) {
     const track=call.screenTrack;
