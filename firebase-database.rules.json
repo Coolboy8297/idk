@@ -22,6 +22,12 @@
           },
           "$other": {
             ".validate": false
+          },
+          "lastSeen": {
+            ".validate": "newData.isNumber()"
+          },
+          "activity": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
           }
         }
       }
