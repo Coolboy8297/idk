@@ -730,6 +730,7 @@
   function renderOnlinePlayers(snapshot) {
     if (!onlinePlayersHost) return;
     onlinePlayersHost.replaceChildren();
+    if(!onlinePresenceSnapshot && snapshot) onlinePresenceSnapshot=snapshot;
     let count = 0;
     snapshot?.forEach(child => {
       if (child.key === communityUser?.uid) return;
@@ -748,6 +749,10 @@
       identity.append(label,activity);
       const actions = document.createElement("div");
       actions.className = "community-call-actions";
+      if(activeGroupCall?.role==="host"){
+        const invite=document.createElement("button");invite.type="button";invite.className="button button-secondary community-call-button";
+        invite.textContent="INVITE TO GROUP";invite.dataset.groupCall=child.key;invite.disabled=Object.keys(activeGroupCall.participants).length>=4;actions.appendChild(invite);
+      }
       for (const [kind,labelText] of [["voice","VOICE"],["video","VIDEO"]]) {
         const button = document.createElement("button");
         button.type = "button";
@@ -973,7 +978,7 @@
   }
 
   async function startCommunityCall(peerUid,peerName,callType) {
-    if (activeCall) {
+    if (activeCall || activeGroupCall) {
       setCallStatus("YOU ARE ALREADY IN A CALL.");
       return;
     }
@@ -1038,7 +1043,7 @@
   }
 
   async function acceptCommunityCall(callId) {
-    if (activeCall) return;
+    if (activeCall || activeGroupCall) return;
     const invite = incomingCommunityCalls.get(callId);
     if (!invite || invite.calleeUid !== communityUser?.uid) return;
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
@@ -1110,6 +1115,13 @@
     else cleanupCommunityCall(false);
   }
 
+  // Group-call launch controls are added to the existing call panel, keeping the original layout.
+  const groupLaunch=document.createElement("div");groupLaunch.className="community-call-controls";
+  groupLaunch.innerHTML='<button id="community-start-group-voice" class="button button-secondary" type="button">START GROUP VOICE</button><button id="community-start-group-video" class="button button-secondary" type="button">START GROUP VIDEO</button>';
+  onlinePlayersHost?.insertAdjacentElement("afterend",groupLaunch);
+  $("#community-start-group-voice")?.addEventListener("click",()=>startGroupCall("voice"));
+  $("#community-start-group-video")?.addEventListener("click",()=>startGroupCall("video"));
+
   $("#community-online-users")?.addEventListener("click",event => {
     const button = event.target.closest("[data-call-kind]");
     if (!button || button.disabled) return;
@@ -1130,6 +1142,230 @@
     $("#community-camera-toggle").textContent = enabled ? "CAMERA OFF" : "CAMERA ON";
   });
   $("#community-call-end")?.addEventListener("click",endCommunityCall);
+
+
+  // Group calls use a four-person WebRTC mesh. Each pair negotiates once;
+  // screen sharing replaces the outgoing video track and needs no Firebase rule changes.
+  let activeGroupCall = null;
+  const incomingGroupCalls = new Map();
+  const groupInviteRefs = [];
+  const groupCallHost = $("#community-incoming-calls");
+  const groupPanel = document.createElement("section");
+  groupPanel.className = "community-call-panel";
+  groupPanel.id = "community-group-call-panel";
+  groupPanel.hidden = true;
+  groupPanel.innerHTML = '<div class="community-call-heading"><strong id="community-group-title">GROUP CALL</strong><span id="community-group-status" role="status">CONNECTING...</span></div><div id="community-group-media" class="community-call-media" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px"></div><div class="community-call-controls"><button id="community-group-mute" class="button button-secondary" type="button">MUTE MIC</button><button id="community-group-camera" class="button button-secondary" type="button">CAMERA OFF</button><button id="community-group-share" class="button button-secondary" type="button">SHARE SCREEN / TAB</button><button id="community-group-end" class="button button-danger" type="button">LEAVE CALL</button></div>';
+  callPanel?.insertAdjacentElement("afterend",groupPanel);
+  const groupStatus = message => { const node=$("#community-group-status"); if(node) node.textContent=message; };
+  const groupName = () => getProfile(activePlayer).displayName;
+  const groupPath = id => communityDb.ref("groupCalls/"+id);
+  const groupPair = (a,b) => [a,b].sort();
+  const groupPairKey = (a,b) => groupPair(a,b).join("__");
+  function renderGroupInvites() {
+    let host=$("#community-incoming-calls");
+    if(!host) return;
+    incomingGroupCalls.forEach((invite,id)=>{
+      if(host.querySelector('[data-group-invite="'+id+'"]')) return;
+      const card=document.createElement("article"); card.className="community-incoming-call"; card.dataset.groupInvite=id;
+      const copy=document.createElement("div"), title=document.createElement("strong"), detail=document.createElement("small");
+      title.textContent=(invite.callerName||"A player")+" invited you to a group call";
+      detail.textContent=(invite.callType==="video"?"GROUP VIDEO CALL":"GROUP VOICE CALL")+" · UP TO 4 PLAYERS";
+      copy.append(title,detail);
+      const actions=document.createElement("div"); actions.className="community-call-actions";
+      const accept=document.createElement("button"); accept.type="button"; accept.className="button button-primary"; accept.textContent="JOIN";
+      accept.addEventListener("click",()=>acceptGroupCall(id));
+      const decline=document.createElement("button"); decline.type="button"; decline.className="button button-secondary"; decline.textContent="DECLINE";
+      decline.addEventListener("click",()=>declineGroupCall(id));
+      actions.append(accept,decline); card.append(copy,actions); host.append(card);
+    });
+  }
+  function watchGroupInvites() {
+    if(!communityDb||!communityUser) return;
+    const ref=communityDb.ref("groupInvites/"+communityUser.uid);
+    ref.on("child_added",snap=>{
+      const invite=snap.val()||{};
+      if(Date.now()-Number(invite.createdAt||0)>60000){snap.ref.remove().catch(()=>{});return;}
+      incomingGroupCalls.set(snap.key,invite); renderGroupInvites();
+    });
+    ref.on("child_removed",snap=>{
+      incomingGroupCalls.delete(snap.key);
+      const card=$("#community-incoming-calls [data-group-invite='"+snap.key+"']"); card?.remove();
+    });
+    groupInviteRefs.push(ref);
+  }
+  function addGroupTile(id,label,stream,local=false) {
+    const host=$("#community-group-media"); if(!host) return;
+    let tile=host.querySelector('[data-group-peer="'+id+'"]');
+    if(!tile){tile=document.createElement("div");tile.dataset.groupPeer=id;tile.style.cssText="min-width:0;padding:8px;background:rgba(255,255,255,.06);border-radius:8px";
+      const name=document.createElement("strong");name.textContent=label;name.style.display="block";
+      const video=document.createElement("video");video.autoplay=true;video.playsInline=true;video.style.cssText="width:100%;max-height:220px;object-fit:cover";video.hidden=true;
+      const audio=document.createElement("audio");audio.autoplay=true;tile.append(name,video,audio);host.append(tile);}
+    const video=tile.querySelector("video"),audio=tile.querySelector("audio");
+    tile.querySelector("strong").textContent=label+(local?" · YOU":"");
+    video.srcObject=stream; video.hidden=!stream.getVideoTracks().some(t=>t.readyState==="live");
+    audio.srcObject=stream; if(local) video.muted=true;
+    video.play().catch(()=>{}); audio.play().catch(()=>{});
+  }
+  async function makeGroupPeer(call,peerUid,peerName) {
+    if(call.peers.has(peerUid)||!call.participants[peerUid]) return;
+    const [uidA,uidB]=groupPair(communityUser.uid,peerUid);
+    const pairRef=groupPath(call.id).child("connections/"+uidA+"/"+uidB);
+    const pc=new RTCPeerConnection(rtcConfig);
+    const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null};
+    call.peers.set(peerUid,entry);
+    call.stream.getTracks().forEach(track=>entry.senders.push(pc.addTrack(track,call.stream)));
+    pc.onicecandidate=event=>{
+      if(event.candidate) pairRef.child("candidates/"+communityUser.uid).push().set(event.candidate.toJSON()).catch(()=>groupStatus("SIGNALING FAILED."));
+    };
+    pc.ontrack=event=>{
+      const stream=event.streams?.[0]||new MediaStream([event.track]);
+      call.remoteStreams.set(peerUid,stream); addGroupTile(peerUid,peerName,stream,false);
+    };
+    pc.onconnectionstatechange=()=>{
+      if(pc.connectionState==="connected") groupStatus("CONNECTED · "+call.peers.size+" PEER CONNECTION(S)");
+      if(pc.connectionState==="failed") groupStatus("A CONNECTION FAILED · CHECK NETWORK");
+    };
+    entry.senders=[];
+    const remoteCandidates=pairRef.child("candidates/"+peerUid);
+    entry.candidateRef=remoteCandidates;
+    remoteCandidates.on("child_added",async snap=>{
+      const candidate=snap.val(); if(!candidate?.candidate) return;
+      const ice=new RTCIceCandidate(candidate);
+      if(!pc.remoteDescription) entry.pending.push(ice);
+      else {try{await pc.addIceCandidate(ice);}catch(_){}}
+    });
+    const flush=async()=>{for(const ice of entry.pending.splice(0)){try{await pc.addIceCandidate(ice);}catch(_){}}};
+    if(communityUser.uid===uidA){
+      const offer=await pc.createOffer(); await pc.setLocalDescription(offer);
+      await pairRef.child("offer").set({type:offer.type,sdp:offer.sdp});
+      entry.answerRef=pairRef.child("answer");
+      entry.answerRef.on("value",async snap=>{
+        if(!snap.exists()||pc.remoteDescription||activeGroupCall!==call)return;
+        try{await pc.setRemoteDescription(new RTCSessionDescription(snap.val()));await flush();}catch(_){groupStatus("COULDN’T APPLY CALL ANSWER.");}
+      });
+    }else{
+      entry.offerRef=pairRef.child("offer");
+      entry.offerRef.on("value",async snap=>{
+        if(!snap.exists()||pc.remoteDescription||activeGroupCall!==call)return;
+        try{
+          await pc.setRemoteDescription(new RTCSessionDescription(snap.val())); await flush();
+          const answer=await pc.createAnswer(); await pc.setLocalDescription(answer);
+          await pairRef.child("answer").set({type:answer.type,sdp:answer.sdp});
+        }catch(_){groupStatus("COULDN’T CONNECT TO "+peerName.toUpperCase()+".");}
+      });
+    }
+  }
+  async function syncGroupParticipants(call) {
+    const snap=await groupPath(call.id).child("participants").once("value");
+    call.participants=snap.val()||{};
+    Object.entries(call.participants).forEach(([uid,p])=>{if(uid!==communityUser.uid) makeGroupPeer(call,uid,p.name||"Player").catch(()=>{});});
+    const ref=groupPath(call.id).child("participants");
+    ref.on("child_added",child=>{
+      const p=child.val()||{}; call.participants[child.key]=p;
+      if(child.key!==communityUser.uid) makeGroupPeer(call,child.key,p.name||"Player").catch(()=>{});
+      groupStatus("IN GROUP · "+Object.keys(call.participants).length+"/4");
+    });
+    ref.on("child_removed",child=>{
+      delete call.participants[child.key];
+      const peer=call.peers.get(child.key);
+      if(peer){peer.pc.close();peer.candidateRef?.off();peer.offerRef?.off();peer.answerRef?.off();call.peers.delete(child.key);}
+      $("#community-group-media [data-group-peer='"+child.key+"']")?.remove();
+      groupStatus("IN GROUP · "+Object.keys(call.participants).length+"/4");
+    });
+    call.participantsRef=ref;
+    groupPath(call.id).child("status").on("value",s=>{
+      if(s.val()==="ended"&&activeGroupCall===call) cleanupGroupCall(false);
+    });
+  }
+  async function startGroupCall(callType) {
+    if(activeCall||activeGroupCall){groupStatus("END YOUR CURRENT CALL FIRST.");return;}
+    let stream;
+    try{
+      if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection) throw new Error("WEBRTC NOT SUPPORTED");
+      groupStatus("REQUESTING MEDIA PERMISSION...");
+      stream=await navigator.mediaDevices.getUserMedia({audio:true,video:callType==="video"});
+      const ref=communityDb.ref("groupCalls").push(), id=ref.key, uid=communityUser.uid;
+      const profile=groupName();
+      const call=activeGroupCall={id,ref,role:"host",callType,stream,peers:new Map(),remoteStreams:new Map(),participants:{},screenTrack:null};
+      call.participants[uid]={name:profile,joinedAt:firebase.database.ServerValue.TIMESTAMP};
+      await ref.set({hostUid:uid,hostName:profile,callType,createdAt:firebase.database.ServerValue.TIMESTAMP,status:"active",participants:call.participants});
+      groupPanel.hidden=false; $("#community-call-panel").hidden=true;
+      $("#community-group-title").textContent=(callType==="video"?"VIDEO":"VOICE")+" GROUP CALL";
+      addGroupTile(uid,"You",stream,true); groupStatus("GROUP CREATED · INVITE UP TO 3 PLAYERS");
+      await syncGroupParticipants(call); renderOnlinePlayers(onlinePresenceSnapshot);
+    }catch(error){stream?.getTracks().forEach(t=>t.stop());activeGroupCall=null;groupStatus("GROUP CALL FAILED · "+String(error?.message||error).toUpperCase().slice(0,90));}
+  }
+  async function inviteToGroup(uid) {
+    const call=activeGroupCall;if(!call||call.role!=="host")return;
+    const count=Object.keys(call.participants).length;
+    if(count>=4){groupStatus("GROUP IS FULL · 4/4 PLAYERS.");return;}
+    try{
+      await communityDb.ref("groupInvites/"+uid+"/"+call.id).set({
+        callerUid:communityUser.uid,callerName:groupName(),callType:call.callType,createdAt:firebase.database.ServerValue.TIMESTAMP
+      });
+      groupStatus("INVITE SENT · "+count+"/4 PLAYERS");
+    }catch(_){groupStatus("INVITE FAILED · CHECK DATABASE RULES.");}
+  }
+  async function acceptGroupCall(id) {
+    if(activeCall||activeGroupCall){groupStatus("END YOUR CURRENT CALL FIRST.");return;}
+    const invite=incomingGroupCalls.get(id);if(!invite)return;
+    let stream;
+    try{
+      const ref=groupPath(id), snap=await ref.once("value"), data=snap.val();
+      if(!data||data.status!=="active"||Object.keys(data.participants||{}).length>=4)throw new Error("GROUP IS FULL OR HAS ENDED");
+      stream=await navigator.mediaDevices.getUserMedia({audio:true,video:invite.callType==="video"});
+      const call=activeGroupCall={id,ref,role:"member",callType:invite.callType,stream,peers:new Map(),remoteStreams:new Map(),participants:data.participants||{},screenTrack:null};
+      await ref.child("participants/"+communityUser.uid).set({name:groupName(),joinedAt:firebase.database.ServerValue.TIMESTAMP});
+      await communityDb.ref("groupInvites/"+communityUser.uid+"/"+id).remove();
+      incomingGroupCalls.delete(id);renderGroupInvites();
+      groupPanel.hidden=false;$("#community-call-panel").hidden=true;
+      $("#community-group-title").textContent=(call.callType==="video"?"VIDEO":"VOICE")+" GROUP CALL";
+      addGroupTile(communityUser.uid,"You",stream,true);groupStatus("JOINING GROUP...");
+      await syncGroupParticipants(call);renderOnlinePlayers(onlinePresenceSnapshot);
+    }catch(error){stream?.getTracks().forEach(t=>t.stop());if(activeGroupCall?.id===id)cleanupGroupCall(false);groupStatus("COULDN’T JOIN · "+String(error?.message||error).toUpperCase().slice(0,90));}
+  }
+  async function declineGroupCall(id) {
+    await communityDb.ref("groupInvites/"+communityUser.uid+"/"+id).remove().catch(()=>{});
+    incomingGroupCalls.delete(id);renderGroupInvites();
+  }
+  async function cleanupGroupCall(endForEveryone=false) {
+    const call=activeGroupCall;if(!call)return;activeGroupCall=null;
+    call.participantsRef?.off();groupPath(call.id).child("status").off();
+    for(const peer of call.peers.values()){peer.candidateRef?.off();peer.offerRef?.off();peer.answerRef?.off();peer.pc.close();}
+    call.screenTrack?.stop();call.stream?.getTracks().forEach(t=>t.stop());
+    if(endForEveryone&&call.role==="host")await call.ref.child("status").set("ended").catch(()=>{});
+    else await call.ref.child("participants/"+communityUser.uid).remove().catch(()=>{});
+    if(call.role==="host")await call.ref.remove().catch(()=>{});
+    groupPanel.hidden=true;$("#community-group-media").replaceChildren();renderOnlinePlayers(onlinePresenceSnapshot);
+  }
+  async function toggleGroupScreenShare() {
+    const call=activeGroupCall;if(!call)return;
+    if(call.screenTrack){const camera=call.stream.getVideoTracks()[0]||null;for(const peer of call.peers.values()){const sender=peer.senders.find(s=>s.track?.kind==="video");if(sender)await sender.replaceTrack(camera);}call.screenTrack.stop();call.screenTrack=null;groupStatus("SCREEN SHARE STOPPED.");return;}
+    if(!navigator.mediaDevices?.getDisplayMedia){groupStatus("SCREEN SHARING ISN’T SUPPORTED IN THIS BROWSER.");return;}
+    try{
+      const display=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15},audio:false});
+      const track=display.getVideoTracks()[0];if(!track)return;
+      call.screenTrack=track;
+      for(const peer of call.peers.values()){let sender=peer.senders.find(s=>s.track?.kind==="video");if(!sender){sender=peer.pc.addTrack(track,new MediaStream([track]));peer.senders.push(sender);}else await sender.replaceTrack(track);}
+      addGroupTile(communityUser.uid,"You · Sharing screen",new MediaStream([track]),true);
+      track.onended=()=>{if(activeGroupCall===call)toggleGroupScreenShare().catch(()=>{});};
+      groupStatus("SHARING SCREEN · SELECT A TAB OR WINDOW IN THE BROWSER PROMPT.");
+    }catch(error){groupStatus("SCREEN SHARE CANCELLED · "+String(error?.name||"").toUpperCase());}
+  }
+  $("#community-online-users")?.addEventListener("click",event=>{
+    const button=event.target.closest("[data-group-call]");
+    if(button&&!button.disabled)inviteToGroup(button.dataset.groupCall);
+  });
+  $("#community-group-mute").addEventListener("click",()=>{
+    const tracks=activeGroupCall?.stream.getAudioTracks()||[];const enabled=tracks.some(t=>t.enabled);tracks.forEach(t=>t.enabled=!enabled);
+    $("#community-group-mute").textContent=enabled?"UNMUTE MIC":"MUTE MIC";
+  });
+  $("#community-group-camera").addEventListener("click",()=>{
+    const tracks=activeGroupCall?.stream.getVideoTracks()||[];const enabled=tracks.some(t=>t.enabled);tracks.forEach(t=>t.enabled=!enabled);
+    $("#community-group-camera").textContent=enabled?"CAMERA ON":"CAMERA OFF";
+  });
+  $("#community-group-share").addEventListener("click",toggleGroupScreenShare);
+  $("#community-group-end").addEventListener("click",()=>cleanupGroupCall(activeGroupCall?.role==="host"));
 
   function signOut() {
     closeOverlays();
@@ -1283,6 +1519,7 @@
           renderOnlinePlayers(snapshot);
         });
         watchIncomingCommunityCalls();
+        watchGroupInvites();
         updateCommunityPresence();
       }).catch(error => {
         if (count) count.textContent = "—";
