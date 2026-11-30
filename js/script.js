@@ -1175,7 +1175,7 @@
   groupPanel.hidden = true;
   groupPanel.innerHTML = '<div class="community-call-heading"><strong id="community-group-title">GROUP CALL</strong><span id="community-group-status" role="status">CONNECTING...</span></div><div id="community-group-media" class="community-call-media" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px"></div><div class="community-call-controls"><button id="community-group-mute" class="button button-secondary" type="button">MUTE MIC</button><button id="community-group-camera" class="button button-secondary" type="button">CAMERA OFF</button><button id="community-group-share" class="button button-secondary" type="button">SHARE SCREEN / TAB</button><button id="community-group-end" class="button button-danger" type="button">LEAVE CALL</button></div>';
   callPanel?.insertAdjacentElement("afterend",groupPanel);
-  const groupStatus = message => { const node=$("#community-group-status"); if(node) node.textContent=message; };
+  const groupStatus = message => { const node=$("#community-group-status"); if(node) node.textContent=message; setCallStatus(message); };
   const groupName = () => getProfile(activePlayer).displayName;
   const groupPath = id => communityDb.ref("groupCalls/"+id);
   const groupPair = (a,b) => [a,b].sort();
@@ -1194,7 +1194,7 @@
       copy.append(title,detail);
       const actions=document.createElement("div"); actions.className="community-call-actions";
       const accept=document.createElement("button"); accept.type="button"; accept.className="button button-primary"; accept.textContent="JOIN";
-      accept.addEventListener("click",()=>acceptGroupCall(id));
+      accept.addEventListener("click",async()=>{if(accept.disabled)return;accept.disabled=true;accept.textContent="JOINING...";try{await acceptGroupCall(id);}finally{if(card.isConnected){accept.disabled=false;accept.textContent="JOIN";}}});
       const decline=document.createElement("button"); decline.type="button"; decline.className="button button-secondary"; decline.textContent="DECLINE";
       decline.addEventListener("click",()=>declineGroupCall(id));
       actions.append(accept,decline); card.append(copy,actions); host.append(card);
