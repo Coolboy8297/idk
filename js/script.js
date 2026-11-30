@@ -1222,12 +1222,12 @@
     const audioSender=audioTrack?pc.addTrack(audioTrack,call.stream):null;
     const cameraTrack=call.stream.getVideoTracks()[0];
     const outgoingVideo=call.screenTrack||cameraTrack;
-    if(outgoingVideo) await videoTransceiver.sender.replaceTrack(outgoingVideo);
     const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null,senders:[videoTransceiver.sender],videoSender:videoTransceiver.sender,remoteStream:new MediaStream()};
     if(audioSender) entry.senders.push(audioSender);
-    // Reserve this peer immediately so the initial snapshot and child_added event
-    // cannot create two peer connections for the same person.
+    // Reserve this peer before any awaited setup so two browser events cannot
+    // create duplicate peer connections for the same participant.
     call.peers.set(peerUid,entry);
+    if(outgoingVideo) await videoTransceiver.sender.replaceTrack(outgoingVideo);
     pc.onicecandidate=event=>{
       if(event.candidate) pairRef.child("candidates/"+communityUser.uid).push().set(event.candidate.toJSON()).catch(()=>groupStatus("SIGNALING FAILED."));
     };
