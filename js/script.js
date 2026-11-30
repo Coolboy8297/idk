@@ -1235,9 +1235,20 @@
       const audio=document.createElement("audio");audio.autoplay=true;tile.append(name,video,audio);host.append(tile);}
     const video=tile.querySelector("video"),audio=tile.querySelector("audio");
     tile.querySelector("strong").textContent=label+(local?" · YOU":"");
-    video.srcObject=stream; video.hidden=!stream.getVideoTracks().some(t=>t.readyState==="live");
-    audio.srcObject=stream; if(local) video.muted=true;
-    video.play().catch(()=>{}); audio.play().catch(()=>{});
+    video.srcObject=stream;
+    // Keep the video element muted on every device so autoplay is allowed.
+    // Remote audio is played separately by the audio element below.
+    video.muted=true;
+    const videoTracks=stream.getVideoTracks();
+    video.hidden=!videoTracks.some(t=>t.readyState==="live"&&!t.muted);
+    videoTracks.forEach(track=>{
+      track.onunmute=()=>{video.hidden=false;video.play().catch(()=>{});};
+      track.onmute=()=>{video.hidden=true;};
+    });
+    audio.srcObject=stream;
+    audio.muted=local;
+    video.play().catch(()=>{});
+    if(!local) audio.play().catch(()=>{});
   }
   async function makeGroupPeer(call,peerUid,peerName) {
     if(call.peers.has(peerUid)||!call.participants[peerUid]) return;
