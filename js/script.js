@@ -1195,7 +1195,7 @@
     });
     ref.on("child_removed",snap=>{
       incomingGroupCalls.delete(snap.key);
-      const card=$("#community-incoming-calls [data-group-invite='"+snap.key+"']"); card?.remove();
+      renderGroupInvites();
     });
     groupInviteRefs.push(ref);
   }
@@ -1315,11 +1315,17 @@
       const call=activeGroupCall={id,ref,role:"host",callType,stream,peers:new Map(),remoteStreams:new Map(),participants:{},screenTrack:null,invitedUids:new Set(),statusRef:null};
       call.participants[uid]={name:profile,joinedAt:firebase.database.ServerValue.TIMESTAMP};
       await ref.set({hostUid:uid,hostName:profile,callType,createdAt:firebase.database.ServerValue.TIMESTAMP,status:"active",participants:call.participants});
+      await ref.child("status").onDisconnect().set("ended");
       groupPanel.hidden=false; $("#community-call-panel").hidden=true;
       $("#community-group-title").textContent=(callType==="video"?"VIDEO":"VOICE")+" GROUP CALL";
       addGroupTile(uid,"You",stream,true); groupStatus("GROUP CREATED · INVITE UP TO 3 PLAYERS");
       await syncGroupParticipants(call); renderOnlinePlayers(onlinePresenceSnapshot);
-    }catch(error){stream?.getTracks().forEach(t=>t.stop());activeGroupCall=null;groupStatus("GROUP CALL FAILED · "+String(error?.message||error).toUpperCase().slice(0,90));}
+    }catch(error){
+      if(activeGroupCall?.role==="host") await cleanupGroupCall(true);
+      else {stream?.getTracks().forEach(t=>t.stop());activeGroupCall=null;}
+      renderOnlinePlayers(onlinePresenceSnapshot);
+      groupStatus("GROUP CALL FAILED · "+String(error?.message||error).toUpperCase().slice(0,90));
+    }
   }
   async function inviteToGroup(uid) {
     const call=activeGroupCall;if(!call||call.role!=="host")return;
@@ -1343,13 +1349,19 @@
       stream=await navigator.mediaDevices.getUserMedia({audio:true,video:invite.callType==="video"});
       const call=activeGroupCall={id,ref,role:"member",callType:invite.callType,stream,peers:new Map(),remoteStreams:new Map(),participants:data.participants||{},screenTrack:null,invitedUids:new Set(),statusRef:null};
       await ref.child("participants/"+communityUser.uid).set({name:groupName(),joinedAt:firebase.database.ServerValue.TIMESTAMP});
+      await ref.child("participants/"+communityUser.uid).onDisconnect().remove();
       await communityDb.ref("groupInvites/"+communityUser.uid+"/"+id).remove();
       incomingGroupCalls.delete(id);renderGroupInvites();
       groupPanel.hidden=false;$("#community-call-panel").hidden=true;
       $("#community-group-title").textContent=(call.callType==="video"?"VIDEO":"VOICE")+" GROUP CALL";
       addGroupTile(communityUser.uid,"You",stream,true);groupStatus("JOINING GROUP...");
       await syncGroupParticipants(call);renderOnlinePlayers(onlinePresenceSnapshot);
-    }catch(error){stream?.getTracks().forEach(t=>t.stop());if(activeGroupCall?.id===id)cleanupGroupCall(false);groupStatus("COULDN’T JOIN · "+String(error?.message||error).toUpperCase().slice(0,90));}
+    }catch(error){
+      if(activeGroupCall?.id===id) await cleanupGroupCall(false);
+      else stream?.getTracks().forEach(t=>t.stop());
+      incomingGroupCalls.delete(id); renderGroupInvites();
+      groupStatus("COULDN’T JOIN · "+String(error?.message||error).toUpperCase().slice(0,90));
+    }
   }
   async function declineGroupCall(id) {
     await communityDb.ref("groupInvites/"+communityUser.uid+"/"+id).remove().catch(()=>{});
