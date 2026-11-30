@@ -138,19 +138,19 @@
           ".write": "auth != null && ((auth.uid === root.child('calls').child($callId).child('callerUid').val() && root.child('calls').child($callId).child('calleeUid').val() === $uid) || (auth.uid === $uid && !newData.exists()))",
           ".validate": "newData.hasChildren(['callerUid','calleeUid','callerName','callType','createdAt'])",
           "callerUid": {
-            ".validate": "newData.isString()"
+            ".validate": "newData.isString() && newData.val() === auth.uid && newData.val() === root.child('calls').child($callId).child('callerUid').val()"
           },
           "calleeUid": {
             ".validate": "newData.isString() && newData.val() === $uid"
           },
           "callerName": {
-            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18"
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18 && newData.val() === root.child('calls').child($callId).child('callerName').val()"
           },
           "callType": {
-            ".validate": "newData.val() === 'voice' || newData.val() === 'video'"
+            ".validate": "(newData.val() === 'voice' || newData.val() === 'video') && newData.val() === root.child('calls').child($callId).child('callType').val()"
           },
           "createdAt": {
-            ".validate": "newData.isNumber()"
+            ".validate": "newData.isNumber() && newData.val() === root.child('calls').child($callId).child('createdAt').val()"
           },
           "$other": {
             ".validate": false
