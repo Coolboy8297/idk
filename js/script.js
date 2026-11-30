@@ -713,6 +713,16 @@
   // One-to-one WebRTC calls use Firebase only for private signaling.
   // Camera and microphone are requested only after a deliberate call/accept action.
   const rtcConfig = {iceServers:[{urls:"stun:stun.l.google.com:19302"}]};
+  async function getCallMedia(callType) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({audio:true,video:callType==="video"});
+    } catch (error) {
+      if (callType !== "video") throw error;
+      const audioOnly = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      setCallStatus("CAMERA UNAVAILABLE · JOINED WITH MICROPHONE ONLY.");
+      return audioOnly;
+    }
+  }
   const callPanel = $("#community-call-panel");
   const incomingCallHost = $("#community-incoming-calls");
   const onlinePlayersHost = $("#community-online-users");
@@ -878,9 +888,13 @@
         setCallStatus("NETWORK SIGNALING FAILED.");
       });
     };
+    call.remoteStream = call.remoteStream || new MediaStream();
     pc.ontrack = event => {
-      const stream = event.streams?.[0] || new MediaStream([event.track]);
-      attachRemoteMedia(stream,call.callType);
+      const tracks = [...(event.streams?.[0]?.getTracks?.() || []),event.track];
+      tracks.forEach(track => {
+        if (!call.remoteStream.getTracks().some(existing => existing.id === track.id)) call.remoteStream.addTrack(track);
+      });
+      attachRemoteMedia(call.remoteStream,call.callType);
       setCallStatus("CONNECTED · " + call.callType.toUpperCase() + " CALL");
     };
     pc.onconnectionstatechange = () => {
@@ -936,7 +950,7 @@
     if (!callPanel) return;
     callPanel.hidden = false;
     $("#community-call-title").textContent = (call.callType === "video" ? "VIDEO" : "VOICE") + " CALL · " + call.peerName;
-    $("#community-local-video").hidden = call.callType !== "video";
+    $("#community-local-video").hidden = call.callType !== "video" || call.stream.getVideoTracks().length === 0;
     $("#community-remote-video").hidden = call.callType !== "video";
     $("#community-remote-audio").hidden = call.callType === "video";
     $("#community-camera-toggle").disabled = call.callType !== "video";
@@ -989,7 +1003,7 @@
     let stream;
     try {
       setCallStatus("REQUESTING " + (callType === "video" ? "CAMERA + MICROPHONE" : "MICROPHONE") + " PERMISSION...");
-      stream = await navigator.mediaDevices.getUserMedia({audio:true,video:callType === "video"});
+      stream = await getCallMedia(callType);
       const callRef = communityDb.ref("calls").push();
       const call = activeCall = {
         id:callRef.key,callRef,role:"caller",peerUid,peerName,callType,stream,pc:null,
@@ -1054,7 +1068,7 @@
     let stream;
     try {
       setCallStatus("REQUESTING " + (invite.callType === "video" ? "CAMERA + MICROPHONE" : "MICROPHONE") + " PERMISSION...");
-      stream = await navigator.mediaDevices.getUserMedia({audio:true,video:invite.callType === "video"});
+      stream = await getCallMedia(invite.callType);
       const snapshot = await callRef.once("value");
       const data = snapshot.val();
       if (!data || data.calleeUid !== communityUser.uid || data.status !== "ringing" || !data.offer) {
@@ -1149,6 +1163,7 @@
   let activeGroupCall = null;
   const incomingGroupCalls = new Map();
   const groupInviteRefs = [];
+  const groupInviteStatusRefs = new Map();
   const groupCallHost = $("#community-incoming-calls");
   const groupInviteHost = document.createElement("div");
   groupInviteHost.className = "community-incoming-calls";
@@ -1190,10 +1205,22 @@
     const ref=communityDb.ref("groupInvites/"+communityUser.uid);
     ref.on("child_added",snap=>{
       const invite=snap.val()||{};
-      if(Date.now()-Number(invite.createdAt||0)>60000){snap.ref.remove().catch(()=>{});return;}
-      incomingGroupCalls.set(snap.key,invite); renderGroupInvites();
+      incomingGroupCalls.set(snap.key,invite);
+      const statusRef=groupPath(snap.key).child("status");
+      groupInviteStatusRefs.get(snap.key)?.off();
+      groupInviteStatusRefs.set(snap.key,statusRef);
+      statusRef.on("value",statusSnap=>{
+        if(!statusSnap.exists()||statusSnap.val()!=="active"){
+          snap.ref.remove().catch(()=>{});
+          incomingGroupCalls.delete(snap.key);
+          renderGroupInvites();
+        }
+      });
+      renderGroupInvites();
     });
     ref.on("child_removed",snap=>{
+      groupInviteStatusRefs.get(snap.key)?.off();
+      groupInviteStatusRefs.delete(snap.key);
       incomingGroupCalls.delete(snap.key);
       renderGroupInvites();
     });
@@ -1234,12 +1261,11 @@
     pc.ontrack=event=>{
       // Some desktop browsers provide an empty event.streams array and fire
       // audio/video as separate track events. Keep one combined stream per peer.
-      let stream=event.streams?.[0];
-      if(stream) entry.remoteStream=stream;
-      else {
-        stream=entry.remoteStream;
-        if(!stream.getTracks().some(track=>track.id===event.track.id)) stream.addTrack(event.track);
-      }
+      const stream=entry.remoteStream;
+      const tracks=[...(event.streams?.[0]?.getTracks?.()||[]),event.track];
+      tracks.forEach(track=>{
+        if(!stream.getTracks().some(existing=>existing.id===track.id)) stream.addTrack(track);
+      });
       call.remoteStreams.set(peerUid,stream);
       addGroupTile(peerUid,peerName,stream,false);
       if(event.track.kind==="video"){
@@ -1309,7 +1335,7 @@
     try{
       if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection) throw new Error("WEBRTC NOT SUPPORTED");
       groupStatus("REQUESTING MEDIA PERMISSION...");
-      stream=await navigator.mediaDevices.getUserMedia({audio:true,video:callType==="video"});
+      stream=await getCallMedia(callType);
       const ref=communityDb.ref("groupCalls").push(), id=ref.key, uid=communityUser.uid;
       const profile=groupName();
       const call=activeGroupCall={id,ref,role:"host",callType,stream,peers:new Map(),remoteStreams:new Map(),participants:{},screenTrack:null,invitedUids:new Set(),statusRef:null};
@@ -1346,7 +1372,7 @@
     try{
       const ref=groupPath(id), snap=await ref.once("value"), data=snap.val();
       if(!data||data.status!=="active"||Object.keys(data.participants||{}).length>=4)throw new Error("GROUP IS FULL OR HAS ENDED");
-      stream=await navigator.mediaDevices.getUserMedia({audio:true,video:invite.callType==="video"});
+      stream=await getCallMedia(invite.callType);
       const call=activeGroupCall={id,ref,role:"member",callType:invite.callType,stream,peers:new Map(),remoteStreams:new Map(),participants:data.participants||{},screenTrack:null,invitedUids:new Set(),statusRef:null};
       await ref.child("participants/"+communityUser.uid).set({name:groupName(),joinedAt:firebase.database.ServerValue.TIMESTAMP});
       await ref.child("participants/"+communityUser.uid).onDisconnect().remove();
