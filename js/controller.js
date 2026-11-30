@@ -5,9 +5,9 @@
   const gameScreen = document.getElementById("game-view");
   if (!frame || !gameScreen || !navigator.getGamepads) return;
 
-  const DEADZONE = 0.28;
+  const DEADZONE = 0.18;
   const TRIGGER_THRESHOLD = 0.55;
-  const MOUSE_SPEED = 9;
+  const MOUSE_SPEED = 5.5;
   const heldKeys = new Set();
   let pointerX = 0;
   let pointerY = 0;
@@ -86,20 +86,21 @@
 
   function moveMouse(doc, dx, dy) {
     if (!doc || (!dx && !dy)) return;
+    // Keep the virtual pointer centered and send relative movement. This avoids
+    // hitting the iframe edge and getting stuck when turning continuously.
     if (!pointerReady) {
       pointerX = Math.max(1, Math.floor(doc.documentElement.clientWidth / 2));
       pointerY = Math.max(1, Math.floor(doc.documentElement.clientHeight / 2));
       pointerReady = true;
     }
-    const maxX = Math.max(1, doc.documentElement.clientWidth - 1);
-    const maxY = Math.max(1, doc.documentElement.clientHeight - 1);
-    const nextX = Math.max(0, Math.min(maxX, pointerX + dx));
-    const nextY = Math.max(0, Math.min(maxY, pointerY + dy));
-    const movedX = nextX - pointerX;
-    const movedY = nextY - pointerY;
-    pointerX = nextX;
-    pointerY = nextY;
-    dispatchMouse(doc, "mousemove", 0, heldKeys.has("mouse-left") ? 1 : heldKeys.has("mouse-right") ? 2 : 0, movedX, movedY);
+    dispatchMouse(
+      doc,
+      "mousemove",
+      0,
+      heldKeys.has("mouse-left") ? 1 : heldKeys.has("mouse-right") ? 2 : 0,
+      dx,
+      dy
+    );
   }
 
   function scroll(doc, direction) {
@@ -322,22 +323,23 @@
     setKey(doc, "q", buttonPressed(pad, 1));
     setKey(doc, " ", buttonPressed(pad, 0));
 
-    // Triggers: RT = right mouse button, LT = left mouse button.
-    setMouseButton(doc, 2, buttonPressed(pad, 7));
-    setMouseButton(doc, 0, buttonPressed(pad, 6));
+    // Corrected physical mapping: bumpers perform the click actions.
+    setMouseButton(doc, 2, buttonPressed(pad, 5));
+    setMouseButton(doc, 0, buttonPressed(pad, 4));
 
-    // Right stick: mouse movement.
+    // Right stick: smooth relative mouse movement with no screen-edge limit.
     const rx = axisValue(pad, 2);
     const ry = axisValue(pad, 3);
-    moveMouse(doc, rx * MOUSE_SPEED, ry * MOUSE_SPEED);
+    const curve = value => Math.sign(value) * Math.pow(Math.abs(value), 1.35);
+    moveMouse(doc, curve(rx) * MOUSE_SPEED, curve(ry) * MOUSE_SPEED);
 
-    // Bumpers: RB scroll up, LB scroll down (once per press).
-    const rb = buttonPressed(pad, 5);
-    const lb = buttonPressed(pad, 4);
-    if (rb && !previousButtons[5]) scroll(doc, -1);
-    if (lb && !previousButtons[4]) scroll(doc, 1);
-    previousButtons[5] = rb;
-    previousButtons[4] = lb;
+    // Triggers now perform scrolling (once per press).
+    const rt = buttonPressed(pad, 7);
+    const lt = buttonPressed(pad, 6);
+    if (rt && !previousButtons[7]) scroll(doc, -1);
+    if (lt && !previousButtons[6]) scroll(doc, 1);
+    previousButtons[7] = rt;
+    previousButtons[6] = lt;
 
     requestAnimationFrame(pollController);
   }
