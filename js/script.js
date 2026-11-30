@@ -705,7 +705,7 @@
       player:activePlayer,
       name:profile.displayName,
       avatar:profile.avatar,
-      activity:playingGame ? "Playing · " + activeGameTitle : "In Arcade"
+      activity:(playingGame ? "Playing · " + activeGameTitle : "In Arcade").slice(0,40)
     }).catch(() => {});
   }
 
@@ -1266,7 +1266,7 @@
               player:activePlayer,
               name:getProfile(activePlayer).displayName,
               avatar:getProfile(activePlayer).avatar,
-              activity:gameScreen && !gameScreen.hidden ? "Playing · " + activeGameTitle : "In Arcade"
+              activity:(gameScreen && !gameScreen.hidden ? "Playing · " + activeGameTitle : "In Arcade").slice(0,40)
             }));
           }
         });
