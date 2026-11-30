@@ -307,6 +307,28 @@
           }
         }
       }
+    },
+    "kickRequests": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null",
+        ".validate": "newData.hasChildren(['targetUid','requestedBy','requestId','createdAt']) && newData.child('targetUid').val() === $uid",
+        "targetUid": {
+          ".validate": "newData.isString() && newData.val() === $uid"
+        },
+        "requestedBy": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18"
+        },
+        "requestId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
     }
   }
 }
