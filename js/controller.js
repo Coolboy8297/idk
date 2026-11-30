@@ -7,7 +7,7 @@
 
   const DEADZONE = 0.28;
   const TRIGGER_THRESHOLD = 0.55;
-  const MOUSE_SPEED = 18;
+  const MOUSE_SPEED = 9;
   const heldKeys = new Set();
   let pointerX = 0;
   let pointerY = 0;
