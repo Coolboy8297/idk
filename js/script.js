@@ -889,7 +889,7 @@
 
   // One-to-one WebRTC calls use Firebase only for private signaling.
   // Camera and microphone are requested only after a deliberate call/accept action.
-  const rtcConfig = {iceServers:[{urls:"stun:stun.l.google.com:19302"}]};
+  const rtcConfig = {iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"},{urls:"stun:stun.cloudflare.com:3478"}]};
   async function getCallMedia(callType) {
     try {
       return await navigator.mediaDevices.getUserMedia({audio:true,video:callType==="video"});
@@ -1487,10 +1487,39 @@
       if(pc.connectionState==="connected") groupStatus("CONNECTED · "+call.peers.size+" PEER CONNECTION(S)");
       if(pc.connectionState==="failed") groupStatus("A CONNECTION FAILED · CHECK NETWORK");
     };
-    pc.oniceconnectionstatechange=()=>{
-      console.info("[VEYΛORA GROUP ICE]",peerName,{iceConnectionState:pc.iceConnectionState,connectionState:pc.connectionState});
-      if(pc.iceConnectionState==="failed") groupStatus("MEDIA NETWORK FAILED WITH "+peerName.toUpperCase()+" · A TURN RELAY IS REQUIRED FOR THIS NETWORK.");
-      else if(pc.iceConnectionState==="disconnected") groupStatus("MEDIA NETWORK INTERRUPTED WITH "+peerName.toUpperCase()+" · RECONNECTING...");
+    pc.oniceconnectionstatechange=async()=>{
+      const iceState=pc.iceConnectionState;
+      let media={audio:{packets:0,bytes:0},video:{packets:0,bytes:0}};
+      try{
+        const stats=await pc.getStats();
+        stats.forEach(report=>{
+          if(report.type==="inbound-rtp"&&!report.isRemote){
+            const kind=report.kind||report.mediaType;
+            if(kind==="audio"||kind==="video"){
+              media[kind]={packets:report.packetsReceived||0,bytes:report.bytesReceived||0};
+            }
+          }
+        });
+      }catch(error){console.warn("[VEYΛORA GROUP STATS]",peerName,error);}
+      console.info("[VEYΛORA GROUP ICE]",peerName,{
+        iceConnectionState:iceState,
+        connectionState:pc.connectionState,
+        gatheringState:pc.iceGatheringState,
+        inboundMedia:media
+      });
+      if(iceState==="failed") groupStatus("MEDIA NETWORK FAILED WITH "+peerName.toUpperCase()+" · THIS NETWORK MAY REQUIRE A TURN RELAY.");
+      else if(iceState==="disconnected") groupStatus("MEDIA NETWORK INTERRUPTED WITH "+peerName.toUpperCase()+" · RECONNECTING...");
+      else if(iceState==="connected"||iceState==="completed"){
+        const audioBytes=media.audio.bytes,videoBytes=media.video.bytes;
+        groupStatus("MEDIA LINK "+iceState.toUpperCase()+" · "+peerName.toUpperCase()+" · AUDIO "+audioBytes+"B · VIDEO "+videoBytes+"B");
+      }else if(iceState==="checking") groupStatus("CHECKING MEDIA NETWORK WITH "+peerName.toUpperCase()+"...");
+    };
+    pc.onicecandidateerror=event=>{
+      console.warn("[VEYΛORA GROUP ICE ERROR]",peerName,{
+        errorCode:event.errorCode,
+        errorText:event.errorText,
+        url:event.url
+      });
     };
     entry.senders=[];
     const remoteCandidates=pairRef.child("candidates/"+peerUid);
