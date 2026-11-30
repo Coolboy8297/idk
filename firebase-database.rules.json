@@ -80,6 +80,83 @@
           ".validate": false
         }
       }
+    },
+    "calls": {
+      "$callId": {
+        ".read": "auth != null && (data.child('callerUid').val() === auth.uid || data.child('calleeUid').val() === auth.uid)",
+        ".write": "auth != null && !newData.exists() && data.child('callerUid').val() === auth.uid",
+        "callerUid": {
+          ".write": "auth != null && !data.exists() && newData.val() === auth.uid",
+          ".validate": "newData.isString()"
+        },
+        "calleeUid": {
+          ".write": "auth != null && !data.exists() && root.child('calls').child($callId).child('callerUid').val() === auth.uid && newData.isString() && newData.val() !== auth.uid && root.child('presence/veyaora').child(newData.val()).exists()",
+          ".validate": "newData.isString()"
+        },
+        "callerName": {
+          ".write": "auth != null && root.child('calls').child($callId).child('callerUid').val() === auth.uid && !data.exists()",
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18"
+        },
+        "callType": {
+          ".write": "auth != null && root.child('calls').child($callId).child('callerUid').val() === auth.uid && !data.exists()",
+          ".validate": "newData.val() === 'voice' || newData.val() === 'video'"
+        },
+        "createdAt": {
+          ".write": "auth != null && root.child('calls').child($callId).child('callerUid').val() === auth.uid && !data.exists()",
+          ".validate": "newData.isNumber()"
+        },
+        "status": {
+          ".write": "auth != null && (root.child('calls').child($callId).child('callerUid').val() === auth.uid || root.child('calls').child($callId).child('calleeUid').val() === auth.uid)",
+          ".validate": "newData.val() === 'ringing' || newData.val() === 'accepted' || newData.val() === 'declined' || newData.val() === 'ended'"
+        },
+        "offer": {
+          ".write": "auth != null && root.child('calls').child($callId).child('callerUid').val() === auth.uid && !data.exists()",
+          ".validate": "newData.hasChildren(['type','sdp']) && newData.child('type').val() === 'offer' && newData.child('sdp').isString() && newData.child('sdp').val().length <= 20000"
+        },
+        "answer": {
+          ".write": "auth != null && root.child('calls').child($callId).child('calleeUid').val() === auth.uid && !data.exists()",
+          ".validate": "newData.hasChildren(['type','sdp']) && newData.child('type').val() === 'answer' && newData.child('sdp').isString() && newData.child('sdp').val().length <= 20000"
+        },
+        "callerCandidates": {
+          "$candidateId": {
+            ".write": "auth != null && root.child('calls').child($callId).child('callerUid').val() === auth.uid && !data.exists()",
+            ".validate": "newData.hasChildren(['candidate']) && newData.child('candidate').isString() && newData.child('candidate').val().length <= 2000"
+          }
+        },
+        "calleeCandidates": {
+          "$candidateId": {
+            ".write": "auth != null && root.child('calls').child($callId).child('calleeUid').val() === auth.uid && !data.exists()",
+            ".validate": "newData.hasChildren(['candidate']) && newData.child('candidate').isString() && newData.child('candidate').val().length <= 2000"
+          }
+        }
+      }
+    },
+    "incomingCalls": {
+      "$uid": {
+        "$callId": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && ((auth.uid === root.child('calls').child($callId).child('callerUid').val() && root.child('calls').child($callId).child('calleeUid').val() === $uid) || (auth.uid === $uid && !newData.exists()))",
+          ".validate": "newData.hasChildren(['callerUid','calleeUid','callerName','callType','createdAt'])",
+          "callerUid": {
+            ".validate": "newData.isString()"
+          },
+          "calleeUid": {
+            ".validate": "newData.isString() && newData.val() === $uid"
+          },
+          "callerName": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18"
+          },
+          "callType": {
+            ".validate": "newData.val() === 'voice' || newData.val() === 'video'"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }
