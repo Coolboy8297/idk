@@ -106,7 +106,7 @@
           ".validate": "newData.isNumber()"
         },
         "status": {
-          ".write": "auth != null && (root.child('calls').child($callId).child('callerUid').val() === auth.uid || root.child('calls').child($callId).child('calleeUid').val() === auth.uid)",
+          ".write": "auth != null && ((root.child('calls').child($callId).child('callerUid').val() === auth.uid && (newData.val() === 'ringing' || newData.val() === 'ended')) || (root.child('calls').child($callId).child('calleeUid').val() === auth.uid && (newData.val() === 'accepted' || newData.val() === 'declined' || newData.val() === 'ended')))",
           ".validate": "newData.val() === 'ringing' || newData.val() === 'accepted' || newData.val() === 'declined' || newData.val() === 'ended'"
         },
         "offer": {
