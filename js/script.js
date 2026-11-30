@@ -386,6 +386,7 @@
     gameScreen.hidden = false;
     home.hidden = true;
     document.body.style.overflow = "hidden";
+    updateCommunityPresence();
     if (gameTimeout) window.clearTimeout(gameTimeout);
     gameTimeout = window.setTimeout(() => {
       if (!$("#game-frame").classList.contains("loaded")) $("#loader-text").textContent = "STILL LOADING · CHECK THE GAME WINDOW";
@@ -699,7 +700,13 @@
   function updateCommunityPresence() {
     if (!communityPresenceRef || !communityUser) return;
     const profile = getProfile(activePlayer);
-    communityPresenceRef.update({player:activePlayer,name:profile.displayName,avatar:profile.avatar}).catch(() => {});
+    const playingGame = gameScreen && !gameScreen.hidden;
+    communityPresenceRef.update({
+      player:activePlayer,
+      name:profile.displayName,
+      avatar:profile.avatar,
+      activity:playingGame ? "Playing · " + activeGameTitle : "In Arcade"
+    }).catch(() => {});
   }
 
 
@@ -732,8 +739,14 @@
       const name = String(player.name || player.player || "Player").slice(0,18);
       const row = document.createElement("div");
       row.className = "community-online-player";
+      const identity = document.createElement("div");
+      identity.className = "community-online-identity";
       const label = document.createElement("strong");
       label.textContent = name;
+      const activity = document.createElement("span");
+      activity.className = "community-online-activity";
+      activity.textContent = String(player.activity || "In Arcade").slice(0,40);
+      identity.append(label,activity);
       const actions = document.createElement("div");
       actions.className = "community-call-actions";
       for (const [kind,labelText] of [["voice","VOICE"],["video","VIDEO"]]) {
@@ -747,7 +760,7 @@
         button.disabled = Boolean(activeCall);
         actions.appendChild(button);
       }
-      row.append(label,actions);
+      row.append(identity,actions);
       onlinePlayersHost.appendChild(row);
       count++;
     });
@@ -1188,6 +1201,7 @@
     gameScreen.hidden = true;
     home.hidden = false;
     document.body.style.overflow = "";
+    updateCommunityPresence();
     $("#status-text").textContent = "SYSTEM READY";
     window.scrollTo({top:0,behavior:document.body.classList.contains("reduce-motion") ? "auto" : "smooth"});
   }
@@ -1252,7 +1266,8 @@
               lastSeen:firebase.database.ServerValue.TIMESTAMP,
               player:activePlayer,
               name:getProfile(activePlayer).displayName,
-              avatar:getProfile(activePlayer).avatar
+              avatar:getProfile(activePlayer).avatar,
+              activity:gameScreen && !gameScreen.hidden ? "Playing · " + activeGameTitle : "In Arcade"
             }));
           }
         });
