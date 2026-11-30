@@ -69,6 +69,10 @@
   const knownMessageIds = new Set();
   const pendingMessageNotifications = new Map();
   let unreadCommunityMessages = 0;
+  let onlinePresenceRef = null;
+  let incomingCallsRef = null;
+  let activeCall = null;
+  const incomingCommunityCalls = new Map();
 
   function showLogin() {
     home.hidden = true;
@@ -687,6 +691,399 @@
     communityPresenceRef.update({player:activePlayer,name:profile.displayName,avatar:profile.avatar}).catch(() => {});
   }
 
+
+  // One-to-one WebRTC calls use Firebase only for private signaling.
+  // Camera and microphone are requested only after a deliberate call/accept action.
+  const rtcConfig = {iceServers:[{urls:"stun:stun.l.google.com:19302"}]};
+  const callPanel = $("#community-call-panel");
+  const incomingCallHost = $("#community-incoming-calls");
+  const onlinePlayersHost = $("#community-online-users");
+
+  function setCallStatus(message) {
+    const node = $("#community-call-status");
+    if (node) node.textContent = message;
+  }
+
+  function renderOnlinePlayers(snapshot) {
+    if (!onlinePlayersHost) return;
+    onlinePlayersHost.replaceChildren();
+    let count = 0;
+    snapshot?.forEach(child => {
+      if (child.key === communityUser?.uid) return;
+      const player = child.val() || {};
+      const name = String(player.name || player.player || "Player").slice(0,18);
+      const row = document.createElement("div");
+      row.className = "community-online-player";
+      const label = document.createElement("strong");
+      label.textContent = name;
+      const actions = document.createElement("div");
+      actions.className = "community-call-actions";
+      for (const [kind,labelText] of [["voice","VOICE"],["video","VIDEO"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "button button-secondary community-call-button";
+        button.textContent = labelText;
+        button.dataset.callKind = kind;
+        button.dataset.callUid = child.key;
+        button.dataset.callName = name;
+        button.disabled = Boolean(activeCall);
+        actions.appendChild(button);
+      }
+      row.append(label,actions);
+      onlinePlayersHost.appendChild(row);
+      count++;
+    });
+    if (!count) {
+      const empty = document.createElement("p");
+      empty.className = "community-empty";
+      empty.textContent = "No other players are online right now.";
+      onlinePlayersHost.appendChild(empty);
+    }
+  }
+
+  function renderIncomingCalls() {
+    if (!incomingCallHost) return;
+    incomingCallHost.replaceChildren();
+    incomingCallHost.hidden = incomingCommunityCalls.size === 0;
+    incomingCommunityCalls.forEach((invite,id) => {
+      const card = document.createElement("article");
+      card.className = "community-incoming-call";
+      const copy = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = String(invite.callerName || "A player").slice(0,18) + " is calling";
+      const detail = document.createElement("small");
+      detail.textContent = invite.callType === "video" ? "INCOMING VIDEO CALL" : "INCOMING VOICE CALL";
+      copy.append(title,detail);
+      const actions = document.createElement("div");
+      actions.className = "community-call-actions";
+      const accept = document.createElement("button");
+      accept.type = "button";
+      accept.className = "button button-primary";
+      accept.textContent = "ACCEPT";
+      accept.addEventListener("click",() => acceptCommunityCall(id));
+      const decline = document.createElement("button");
+      decline.type = "button";
+      decline.className = "button button-secondary";
+      decline.textContent = "DECLINE";
+      decline.addEventListener("click",() => declineCommunityCall(id));
+      actions.append(accept,decline);
+      card.append(copy,actions);
+      incomingCallHost.appendChild(card);
+    });
+  }
+
+  function watchIncomingCommunityCalls() {
+    if (!communityDb || !communityUser || incomingCallsRef) return;
+    incomingCallsRef = communityDb.ref("incomingCalls/" + communityUser.uid);
+    incomingCallsRef.on("child_added",snapshot => {
+      const invite = snapshot.val() || {};
+      const age = Date.now() - Number(invite.createdAt || 0);
+      if (invite.calleeUid !== communityUser.uid || age > 60000) {
+        snapshot.ref.remove().catch(() => {});
+        return;
+      }
+      incomingCommunityCalls.set(snapshot.key,invite);
+      renderIncomingCalls();
+      if (communityDialog?.hidden) {
+        const host = $("#chat-notification-stack");
+        if (host) {
+          const toast = document.createElement("button");
+          toast.type = "button";
+          toast.className = "chat-notification-toast";
+          const title = document.createElement("strong");
+          title.textContent = String(invite.callerName || "A player").slice(0,18) + " is calling";
+          const body = document.createElement("span");
+          body.textContent = "Open community chat to accept or decline.";
+          toast.append(title,body);
+          toast.addEventListener("click",openCommunityChat);
+          host.appendChild(toast);
+          window.setTimeout(() => toast.remove(),8000);
+        }
+      }
+    });
+    incomingCallsRef.on("child_removed",snapshot => {
+      incomingCommunityCalls.delete(snapshot.key);
+      renderIncomingCalls();
+    });
+  }
+
+  function attachRemoteMedia(stream,callType) {
+    const remoteVideo = $("#community-remote-video");
+    const remoteAudio = $("#community-remote-audio");
+    if (callType === "video") {
+      remoteVideo.hidden = false;
+      remoteAudio.hidden = true;
+      remoteVideo.srcObject = stream;
+      remoteVideo.play().catch(() => {});
+    } else {
+      remoteVideo.hidden = true;
+      remoteAudio.hidden = false;
+      remoteAudio.srcObject = stream;
+      remoteAudio.play().catch(() => {});
+    }
+  }
+
+  function createCallPeer(call) {
+    const pc = new RTCPeerConnection(rtcConfig);
+    call.pc = pc;
+    pc.onicecandidate = event => {
+      if (!event.candidate || !activeCall || activeCall.id !== call.id) return;
+      const path = call.role === "caller" ? "callerCandidates" : "calleeCandidates";
+      call.callRef.child(path).push().set(event.candidate.toJSON()).catch(() => {
+        setCallStatus("NETWORK SIGNALING FAILED.");
+      });
+    };
+    pc.ontrack = event => {
+      const stream = event.streams?.[0] || new MediaStream([event.track]);
+      attachRemoteMedia(stream,call.callType);
+      setCallStatus("CONNECTED · " + call.callType.toUpperCase() + " CALL");
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") setCallStatus("CONNECTED · " + call.callType.toUpperCase() + " CALL");
+      if (pc.connectionState === "failed") setCallStatus("CONNECTION FAILED · TRY AGAIN.");
+      if (pc.connectionState === "disconnected") setCallStatus("CONNECTION INTERRUPTED...");
+    };
+    return pc;
+  }
+
+  function listenForIce(call,remotePath) {
+    const ref = call.callRef.child(remotePath);
+    call.remoteCandidatesRef = ref;
+    call.pendingCandidates = [];
+    ref.on("child_added",async snapshot => {
+      const value = snapshot.val();
+      if (!value || !value.candidate || !call.pc) return;
+      const candidate = new RTCIceCandidate(value);
+      if (!call.pc.remoteDescription) call.pendingCandidates.push(candidate);
+      else {
+        try { await call.pc.addIceCandidate(candidate); } catch (_) {}
+      }
+    });
+  }
+
+  async function flushPendingIce(call) {
+    if (!call.pc?.remoteDescription) return;
+    const pending = call.pendingCandidates || [];
+    call.pendingCandidates = [];
+    for (const candidate of pending) {
+      try { await call.pc.addIceCandidate(candidate); } catch (_) {}
+    }
+  }
+
+  function watchActiveCallStatus(call) {
+    call.statusRef = call.callRef.child("status");
+    call.statusRef.on("value",snapshot => {
+      const status = snapshot.val();
+      if (!activeCall || activeCall.id !== call.id) return;
+      if (status === "accepted") setCallStatus("PLAYER ACCEPTED · CONNECTING...");
+      if (status === "declined") {
+        setCallStatus("CALL DECLINED.");
+        cleanupCommunityCall(call.role === "caller");
+      }
+      if (status === "ended") {
+        setCallStatus("CALL ENDED.");
+        cleanupCommunityCall(call.role === "caller");
+      }
+    });
+  }
+
+  function showActiveCall(call) {
+    if (!callPanel) return;
+    callPanel.hidden = false;
+    $("#community-call-title").textContent = (call.callType === "video" ? "VIDEO" : "VOICE") + " CALL · " + call.peerName;
+    $("#community-local-video").hidden = call.callType !== "video";
+    $("#community-remote-video").hidden = call.callType !== "video";
+    $("#community-remote-audio").hidden = call.callType === "video";
+    $("#community-camera-toggle").disabled = call.callType !== "video";
+    const localVideo = $("#community-local-video");
+    localVideo.srcObject = call.stream;
+    if (call.callType === "video") localVideo.play().catch(() => {});
+    setCallStatus(call.role === "caller" ? "CALLING " + call.peerName.toUpperCase() + "..." : "JOINING CALL...");
+    renderOnlinePlayers(onlinePresenceSnapshot);
+  }
+
+  let onlinePresenceSnapshot = null;
+
+  function cleanupCommunityCall(removeRecord = false) {
+    const call = activeCall;
+    if (!call) return;
+    activeCall = null;
+    if (call.statusRef) call.statusRef.off();
+    if (call.remoteCandidatesRef) call.remoteCandidatesRef.off();
+    if (call.answerRef) call.answerRef.off();
+    if (call.timeout) window.clearTimeout(call.timeout);
+    if (call.pc) {
+      call.pc.onicecandidate = null;
+      call.pc.ontrack = null;
+      call.pc.close();
+    }
+    call.stream?.getTracks().forEach(track => track.stop());
+    $("#community-local-video").srcObject = null;
+    $("#community-remote-video").srcObject = null;
+    $("#community-remote-audio").srcObject = null;
+    if (callPanel) callPanel.hidden = true;
+    renderOnlinePlayers(onlinePresenceSnapshot);
+    if (removeRecord && call.role === "caller") {
+      call.callRef.remove().catch(() => {});
+      communityDb?.ref("incomingCalls/" + call.peerUid + "/" + call.id).remove().catch(() => {});
+    }
+  }
+
+  async function startCommunityCall(peerUid,peerName,callType) {
+    if (activeCall) {
+      setCallStatus("YOU ARE ALREADY IN A CALL.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
+      setCallStatus("THIS BROWSER DOES NOT SUPPORT WEBRTC CALLS.");
+      return;
+    }
+    let stream;
+    try {
+      setCallStatus("REQUESTING " + (callType === "video" ? "CAMERA + MICROPHONE" : "MICROPHONE") + " PERMISSION...");
+      stream = await navigator.mediaDevices.getUserMedia({audio:true,video:callType === "video"});
+      const callRef = communityDb.ref("calls").push();
+      const call = activeCall = {
+        id:callRef.key,callRef,role:"caller",peerUid,peerName,callType,stream,pc:null,
+        timeout:null,statusRef:null,remoteCandidatesRef:null,answerRef:null,pendingCandidates:[]
+      };
+      await callRef.child("callerUid").set(communityUser.uid);
+      await callRef.child("calleeUid").set(peerUid);
+      await callRef.child("callerName").set(getProfile(activePlayer).displayName);
+      await callRef.child("callType").set(callType);
+      await callRef.child("createdAt").set(firebase.database.ServerValue.TIMESTAMP);
+      await callRef.child("status").set("ringing");
+      call.callRef.child("status").onDisconnect().set("ended");
+      showActiveCall(call);
+      const pc = createCallPeer(call);
+      stream.getTracks().forEach(track => pc.addTrack(track,stream));
+      listenForIce(call,"calleeCandidates");
+      call.answerRef = callRef.child("answer");
+      call.answerRef.on("value",async snapshot => {
+        if (!snapshot.exists() || !activeCall || activeCall.id !== call.id || pc.remoteDescription) return;
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(snapshot.val()));
+          await flushPendingIce(call);
+        } catch (_) { setCallStatus("COULDN’T CONNECT THE CALL ANSWER."); }
+      });
+      watchActiveCallStatus(call);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await callRef.child("offer").set({type:offer.type,sdp:offer.sdp});
+      await communityDb.ref("incomingCalls/" + peerUid + "/" + call.id).set({
+        callerUid:communityUser.uid,calleeUid:peerUid,
+        callerName:getProfile(activePlayer).displayName,callType,
+        createdAt:firebase.database.ServerValue.TIMESTAMP
+      });
+      call.timeout = window.setTimeout(async () => {
+        if (activeCall?.id !== call.id) return;
+        const status = (await callRef.child("status").once("value")).val();
+        if (status === "ringing") {
+          await callRef.child("status").set("ended").catch(() => {});
+          setCallStatus("NO ANSWER · CALL ENDED.");
+          cleanupCommunityCall(true);
+        }
+      },45000);
+    } catch (error) {
+      stream?.getTracks().forEach(track => track.stop());
+      if (activeCall?.role === "caller") cleanupCommunityCall(true);
+      setCallStatus(error?.name === "NotAllowedError" ? "CAMERA/MICROPHONE PERMISSION WAS DENIED." :
+        error?.name === "NotFoundError" ? "NO COMPATIBLE CAMERA OR MICROPHONE WAS FOUND." :
+        "COULDN’T START CALL · CHECK FIREBASE RULES AND DEVICE PERMISSIONS.");
+    }
+  }
+
+  async function acceptCommunityCall(callId) {
+    if (activeCall) return;
+    const invite = incomingCommunityCalls.get(callId);
+    if (!invite || invite.calleeUid !== communityUser?.uid) return;
+    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
+      setCallStatus("THIS BROWSER DOES NOT SUPPORT WEBRTC CALLS.");
+      return;
+    }
+    const callRef = communityDb.ref("calls/" + callId);
+    let stream;
+    try {
+      setCallStatus("REQUESTING " + (invite.callType === "video" ? "CAMERA + MICROPHONE" : "MICROPHONE") + " PERMISSION...");
+      stream = await navigator.mediaDevices.getUserMedia({audio:true,video:invite.callType === "video"});
+      const snapshot = await callRef.once("value");
+      const data = snapshot.val();
+      if (!data || data.calleeUid !== communityUser.uid || data.status !== "ringing" || !data.offer) {
+        stream.getTracks().forEach(track => track.stop());
+        incomingCommunityCalls.delete(callId);
+        renderIncomingCalls();
+        setCallStatus("THIS CALL IS NO LONGER AVAILABLE.");
+        return;
+      }
+      const call = activeCall = {
+        id:callId,callRef,role:"callee",peerUid:invite.callerUid,peerName:invite.callerName || "Player",
+        callType:invite.callType,stream,pc:null,timeout:null,statusRef:null,remoteCandidatesRef:null,
+        answerRef:null,pendingCandidates:[]
+      };
+      showActiveCall(call);
+      const pc = createCallPeer(call);
+      await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+      listenForIce(call,"callerCandidates");
+      await flushPendingIce(call);
+      stream.getTracks().forEach(track => pc.addTrack(track,stream));
+      watchActiveCallStatus(call);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await callRef.child("answer").set({type:answer.type,sdp:answer.sdp});
+      await callRef.child("status").set("accepted");
+      await communityDb.ref("incomingCalls/" + communityUser.uid + "/" + callId).remove();
+      incomingCommunityCalls.delete(callId);
+      renderIncomingCalls();
+      setCallStatus("CONNECTING TO " + call.peerName.toUpperCase() + "...");
+    } catch (error) {
+      stream?.getTracks().forEach(track => track.stop());
+      await callRef.child("status").set("declined").catch(() => {});
+      await communityDb.ref("incomingCalls/" + communityUser.uid + "/" + callId).remove().catch(() => {});
+      if (activeCall?.id === callId) cleanupCommunityCall(false);
+      setCallStatus(error?.name === "NotAllowedError" ? "PERMISSION DENIED · CALL NOT JOINED." :
+        "COULDN’T JOIN CALL · CHECK FIREBASE RULES AND DEVICE PERMISSIONS.");
+    }
+  }
+
+  async function declineCommunityCall(callId) {
+    const invite = incomingCommunityCalls.get(callId);
+    if (!invite) return;
+    await communityDb.ref("calls/" + callId + "/status").set("declined").catch(() => {});
+    await communityDb.ref("incomingCalls/" + communityUser.uid + "/" + callId).remove().catch(() => {});
+    incomingCommunityCalls.delete(callId);
+    renderIncomingCalls();
+  }
+
+  async function endCommunityCall() {
+    const call = activeCall;
+    if (!call) return;
+    setCallStatus("ENDING CALL...");
+    await call.callRef.child("status").set("ended").catch(() => {});
+    if (call.role === "caller") cleanupCommunityCall(true);
+    else cleanupCommunityCall(false);
+  }
+
+  $("#community-online-users")?.addEventListener("click",event => {
+    const button = event.target.closest("[data-call-kind]");
+    if (!button || button.disabled) return;
+    startCommunityCall(button.dataset.callUid,button.dataset.callName,button.dataset.callKind);
+  });
+  $("#community-call-mute")?.addEventListener("click",() => {
+    if (!activeCall?.stream) return;
+    const tracks = activeCall.stream.getAudioTracks();
+    const enabled = tracks.some(track => track.enabled);
+    tracks.forEach(track => track.enabled = !enabled);
+    $("#community-call-mute").textContent = enabled ? "UNMUTE MIC" : "MUTE MIC";
+  });
+  $("#community-camera-toggle")?.addEventListener("click",() => {
+    if (!activeCall?.stream) return;
+    const tracks = activeCall.stream.getVideoTracks();
+    const enabled = tracks.some(track => track.enabled);
+    tracks.forEach(track => track.enabled = !enabled);
+    $("#community-camera-toggle").textContent = enabled ? "CAMERA ON" : "CAMERA OFF";
+  });
+  $("#community-call-end")?.addEventListener("click",endCommunityCall);
+
   function signOut() {
     closeOverlays();
     sessionStorage.removeItem("veyaoraArcadeLoggedIn");
@@ -817,11 +1214,15 @@
           }
         });
         watchCommunityNotifications();
+        onlinePresenceRef = presence;
         presence.on("value",snapshot => {
+          onlinePresenceSnapshot = snapshot;
           const total = snapshot.numChildren();
           if (count) count.textContent = String(total);
           if (communityCount) communityCount.textContent = String(total);
+          renderOnlinePlayers(snapshot);
         });
+        watchIncomingCommunityCalls();
         updateCommunityPresence();
       }).catch(error => {
         if (count) count.textContent = "—";
