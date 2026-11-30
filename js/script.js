@@ -761,7 +761,7 @@
         button.dataset.callKind = kind;
         button.dataset.callUid = child.key;
         button.dataset.callName = name;
-        button.disabled = Boolean(activeCall);
+        button.disabled = Boolean(activeCall || activeGroupCall);
         actions.appendChild(button);
       }
       row.append(identity,actions);
@@ -1220,7 +1220,7 @@
     const audioSender=audioTrack?pc.addTrack(audioTrack,call.stream):null;
     const cameraTrack=call.stream.getVideoTracks()[0];
     if(cameraTrack) await videoTransceiver.sender.replaceTrack(cameraTrack);
-    const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null,senders:[videoTransceiver.sender]};
+    const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null,senders:[videoTransceiver.sender],videoSender:videoTransceiver.sender};
     if(audioSender) entry.senders.push(audioSender);
     call.peers.set(peerUid,entry);
     pc.onicecandidate=event=>{
@@ -1349,13 +1349,13 @@
   }
   async function toggleGroupScreenShare() {
     const call=activeGroupCall;if(!call)return;
-    if(call.screenTrack){const camera=call.stream.getVideoTracks()[0]||null;for(const peer of call.peers.values()){const sender=peer.senders.find(s=>s.track?.kind==="video");if(sender)await sender.replaceTrack(camera);}call.screenTrack.stop();call.screenTrack=null;groupStatus("SCREEN SHARE STOPPED.");return;}
+    if(call.screenTrack){const camera=call.stream.getVideoTracks()[0]||null;for(const peer of call.peers.values()){const sender=peer.videoSender;if(sender)await sender.replaceTrack(camera);}call.screenTrack.stop();call.screenTrack=null;groupStatus("SCREEN SHARE STOPPED.");return;}
     if(!navigator.mediaDevices?.getDisplayMedia){groupStatus("SCREEN SHARING ISN’T SUPPORTED IN THIS BROWSER.");return;}
     try{
       const display=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15},audio:false});
       const track=display.getVideoTracks()[0];if(!track)return;
       call.screenTrack=track;
-      for(const peer of call.peers.values()){const sender=peer.senders.find(s=>s===peer.pc.getTransceivers().find(t=>t.receiver.track.kind==="video")?.sender);if(sender)await sender.replaceTrack(track);}
+      for(const peer of call.peers.values()){const sender=peer.videoSender;if(sender)await sender.replaceTrack(track);}
       addGroupTile(communityUser.uid,"You · Sharing screen",new MediaStream([track]),true);
       track.onended=()=>{if(activeGroupCall===call)toggleGroupScreenShare().catch(()=>{});};
       groupStatus("SHARING SCREEN · SELECT A TAB OR WINDOW IN THE BROWSER PROMPT.");
