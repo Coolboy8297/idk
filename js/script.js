@@ -1487,6 +1487,11 @@
       if(pc.connectionState==="connected") groupStatus("CONNECTED · "+call.peers.size+" PEER CONNECTION(S)");
       if(pc.connectionState==="failed") groupStatus("A CONNECTION FAILED · CHECK NETWORK");
     };
+    pc.oniceconnectionstatechange=()=>{
+      console.info("[VEYΛORA GROUP ICE]",peerName,{iceConnectionState:pc.iceConnectionState,connectionState:pc.connectionState});
+      if(pc.iceConnectionState==="failed") groupStatus("MEDIA NETWORK FAILED WITH "+peerName.toUpperCase()+" · A TURN RELAY IS REQUIRED FOR THIS NETWORK.");
+      else if(pc.iceConnectionState==="disconnected") groupStatus("MEDIA NETWORK INTERRUPTED WITH "+peerName.toUpperCase()+" · RECONNECTING...");
+    };
     entry.senders=[];
     const remoteCandidates=pairRef.child("candidates/"+peerUid);
     entry.candidateRef=remoteCandidates;
