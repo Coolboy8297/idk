@@ -1150,6 +1150,10 @@
   const incomingGroupCalls = new Map();
   const groupInviteRefs = [];
   const groupCallHost = $("#community-incoming-calls");
+  const groupInviteHost = document.createElement("div");
+  groupInviteHost.className = "community-incoming-calls";
+  groupInviteHost.id = "community-group-invites";
+  groupCallHost?.insertAdjacentElement("afterend",groupInviteHost);
   const groupPanel = document.createElement("section");
   groupPanel.className = "community-call-panel";
   groupPanel.id = "community-group-call-panel";
@@ -1162,7 +1166,7 @@
   const groupPair = (a,b) => [a,b].sort();
   const groupPairKey = (a,b) => groupPair(a,b).join("__");
   function renderGroupInvites() {
-    let host=$("#community-incoming-calls");
+    let host=groupInviteHost;
     if(!host) return;
     incomingGroupCalls.forEach((invite,id)=>{
       if(host.querySelector('[data-group-invite="'+id+'"]')) return;
@@ -1211,9 +1215,14 @@
     const [uidA,uidB]=groupPair(communityUser.uid,peerUid);
     const pairRef=groupPath(call.id).child("connections/"+uidA+"/"+uidB);
     const pc=new RTCPeerConnection(rtcConfig);
-    const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null};
+    const videoTransceiver=pc.addTransceiver("video",{direction:"sendrecv"});
+    const audioTrack=call.stream.getAudioTracks()[0];
+    const audioSender=audioTrack?pc.addTrack(audioTrack,call.stream):null;
+    const cameraTrack=call.stream.getVideoTracks()[0];
+    if(cameraTrack) await videoTransceiver.sender.replaceTrack(cameraTrack);
+    const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null,senders:[videoTransceiver.sender]};
+    if(audioSender) entry.senders.push(audioSender);
     call.peers.set(peerUid,entry);
-    call.stream.getTracks().forEach(track=>entry.senders.push(pc.addTrack(track,call.stream)));
     pc.onicecandidate=event=>{
       if(event.candidate) pairRef.child("candidates/"+communityUser.uid).push().set(event.candidate.toJSON()).catch(()=>groupStatus("SIGNALING FAILED."));
     };
@@ -1346,7 +1355,7 @@
       const display=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15},audio:false});
       const track=display.getVideoTracks()[0];if(!track)return;
       call.screenTrack=track;
-      for(const peer of call.peers.values()){let sender=peer.senders.find(s=>s.track?.kind==="video");if(!sender){sender=peer.pc.addTrack(track,new MediaStream([track]));peer.senders.push(sender);}else await sender.replaceTrack(track);}
+      for(const peer of call.peers.values()){const sender=peer.senders.find(s=>s===peer.pc.getTransceivers().find(t=>t.receiver.track.kind==="video")?.sender);if(sender)await sender.replaceTrack(track);}
       addGroupTile(communityUser.uid,"You · Sharing screen",new MediaStream([track]),true);
       track.onended=()=>{if(activeGroupCall===call)toggleGroupScreenShare().catch(()=>{});};
       groupStatus("SHARING SCREEN · SELECT A TAB OR WINDOW IN THE BROWSER PROMPT.");
