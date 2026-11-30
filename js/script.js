@@ -1347,17 +1347,26 @@
     if(call.role==="host")await call.ref.remove().catch(()=>{});
     groupPanel.hidden=true;$("#community-group-media").replaceChildren();renderOnlinePlayers(onlinePresenceSnapshot);
   }
+  async function restoreGroupCamera(call, stopTrack=true) {
+    const track=call.screenTrack;
+    call.screenTrack=null;
+    const camera=call.stream.getVideoTracks()[0]||null;
+    for(const peer of call.peers.values()){if(peer.videoSender)await peer.videoSender.replaceTrack(camera);}
+    if(stopTrack&&track)track.stop();
+    addGroupTile(communityUser.uid,"You",call.stream,true);
+    groupStatus("SCREEN SHARE STOPPED.");
+  }
   async function toggleGroupScreenShare() {
     const call=activeGroupCall;if(!call)return;
-    if(call.screenTrack){const camera=call.stream.getVideoTracks()[0]||null;for(const peer of call.peers.values()){const sender=peer.videoSender;if(sender)await sender.replaceTrack(camera);}call.screenTrack.stop();call.screenTrack=null;groupStatus("SCREEN SHARE STOPPED.");return;}
+    if(call.screenTrack){await restoreGroupCamera(call,true);return;}
     if(!navigator.mediaDevices?.getDisplayMedia){groupStatus("SCREEN SHARING ISN’T SUPPORTED IN THIS BROWSER.");return;}
     try{
       const display=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15},audio:false});
       const track=display.getVideoTracks()[0];if(!track)return;
       call.screenTrack=track;
-      for(const peer of call.peers.values()){const sender=peer.videoSender;if(sender)await sender.replaceTrack(track);}
+      for(const peer of call.peers.values()){if(peer.videoSender)await peer.videoSender.replaceTrack(track);}
       addGroupTile(communityUser.uid,"You · Sharing screen",new MediaStream([track]),true);
-      track.onended=()=>{if(activeGroupCall===call)toggleGroupScreenShare().catch(()=>{});};
+      track.onended=()=>{if(activeGroupCall===call&&call.screenTrack===track)restoreGroupCamera(call,false).catch(()=>{});};
       groupStatus("SHARING SCREEN · SELECT A TAB OR WINDOW IN THE BROWSER PROMPT.");
     }catch(error){groupStatus("SCREEN SHARE CANCELLED · "+String(error?.name||"").toUpperCase());}
   }
