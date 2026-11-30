@@ -149,9 +149,6 @@ public class MainActivity extends Activity {
         button.setTextColor(textColor);
         button.setAllCaps(false);
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(panel));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(46));
-        params.topMargin = dp(7);
-        root.addView(button, params);
         return button;
     }
 
