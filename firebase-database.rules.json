@@ -90,7 +90,7 @@
     "calls": {
       "$callId": {
         ".read": "auth != null && (data.child('callerUid').val() === auth.uid || data.child('calleeUid').val() === auth.uid)",
-        ".write": "auth != null && !newData.exists() && data.child('callerUid').val() === auth.uid",
+        ".write": "auth != null && ((!data.exists() && newData.child('callerUid').val() === auth.uid) || (data.child('callerUid').val() === auth.uid && !newData.exists()))",
         "callerUid": {
           ".write": "auth != null && !data.exists() && newData.val() === auth.uid",
           ".validate": "newData.isString()"
