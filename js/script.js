@@ -724,8 +724,7 @@
 
   function isPresenceActive(player) {
     const lastSeen = Number(player?.lastSeen);
-    const age = Date.now() - lastSeen;
-    return Number.isFinite(lastSeen) && lastSeen > 0 && age >= -5000 && age <= 45000;
+    return Number.isFinite(lastSeen) && lastSeen > 0;
   }
 
   function renderOnlinePlayers(snapshot) {
