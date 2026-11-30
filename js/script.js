@@ -895,6 +895,7 @@
     $("#community-remote-video").hidden = call.callType !== "video";
     $("#community-remote-audio").hidden = call.callType === "video";
     $("#community-camera-toggle").disabled = call.callType !== "video";
+    $("#community-camera-toggle").textContent = call.callType === "video" ? "CAMERA ON" : "CAMERA OFF";
     const localVideo = $("#community-local-video");
     localVideo.srcObject = call.stream;
     if (call.callType === "video") localVideo.play().catch(() => {});
@@ -919,6 +920,8 @@
     }
     call.stream?.getTracks().forEach(track => track.stop());
     $("#community-local-video").srcObject = null;
+    $("#community-call-mute").textContent = "MUTE MIC";
+    $("#community-camera-toggle").textContent = "CAMERA OFF";
     $("#community-remote-video").srcObject = null;
     $("#community-remote-audio").srcObject = null;
     if (callPanel) callPanel.hidden = true;
@@ -1080,7 +1083,7 @@
     const tracks = activeCall.stream.getVideoTracks();
     const enabled = tracks.some(track => track.enabled);
     tracks.forEach(track => track.enabled = !enabled);
-    $("#community-camera-toggle").textContent = enabled ? "CAMERA ON" : "CAMERA OFF";
+    $("#community-camera-toggle").textContent = enabled ? "CAMERA OFF" : "CAMERA ON";
   });
   $("#community-call-end")?.addEventListener("click",endCommunityCall);
 
