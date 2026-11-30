@@ -1255,17 +1255,21 @@
     const [uidA,uidB]=groupPair(communityUser.uid,peerUid);
     const pairRef=groupPath(call.id).child("connections/"+uidA+"/"+uidB);
     const pc=new RTCPeerConnection(rtcConfig);
-    const videoTransceiver=pc.addTransceiver("video",{direction:"sendrecv"});
     const audioTrack=call.stream.getAudioTracks()[0];
-    const audioSender=audioTrack?pc.addTrack(audioTrack,call.stream):null;
     const cameraTrack=call.stream.getVideoTracks()[0];
     const outgoingVideo=call.screenTrack||cameraTrack;
-    const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null,senders:[videoTransceiver.sender],videoSender:videoTransceiver.sender,remoteStream:new MediaStream()};
+    // Add real camera tracks directly instead of creating an empty video
+    // transceiver and replacing its track before negotiation. This is more
+    // interoperable across desktop/mobile WebRTC implementations.
+    const videoSender=outgoingVideo
+      ?pc.addTrack(outgoingVideo,call.stream)
+      :pc.addTransceiver("video",{direction:call.callType==="video"?"recvonly":"inactive"}).sender;
+    const audioSender=audioTrack?pc.addTrack(audioTrack,call.stream):null;
+    const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null,senders:[videoSender],videoSender,remoteStream:new MediaStream()};
     if(audioSender) entry.senders.push(audioSender);
     // Reserve this peer before any awaited setup so two browser events cannot
     // create duplicate peer connections for the same participant.
     call.peers.set(peerUid,entry);
-    if(outgoingVideo) await videoTransceiver.sender.replaceTrack(outgoingVideo);
     pc.onicecandidate=event=>{
       if(event.candidate) pairRef.child("candidates/"+communityUser.uid).push().set(event.candidate.toJSON()).catch(()=>groupStatus("SIGNALING FAILED."));
     };
@@ -1280,7 +1284,11 @@
       call.remoteStreams.set(peerUid,stream);
       addGroupTile(peerUid,peerName,stream,false);
       if(event.track.kind==="video"){
-        event.track.onunmute=()=>addGroupTile(peerUid,peerName,stream,false);
+        groupStatus("VIDEO TRACK RECEIVED FROM "+peerName.toUpperCase()+" · WAITING FOR CAMERA FRAMES");
+        event.track.addEventListener("unmute",()=>{
+          addGroupTile(peerUid,peerName,stream,false);
+          groupStatus("VIDEO ACTIVE · "+peerName.toUpperCase());
+        });
       }
     };
     pc.onconnectionstatechange=()=>{
