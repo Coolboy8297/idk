@@ -61,6 +61,7 @@
   let communityDb = null;
   let communityUser = null;
   let communityPresenceRef = null;
+  let deviceKicked = false;
   let communityMessagesRef = null;
   let phoneRepliesRef = null;
   const privatePhoneReplies = new Map();
@@ -190,6 +191,7 @@
       return;
     }
     activePlayer = player;
+    deviceKicked = false;
     sessionStorage.setItem("veyaoraArcadeLoggedIn", player);
     showHome();
     updateCommunityPresence();
@@ -708,6 +710,104 @@
     list.scrollTop = list.scrollHeight;
   }
 
+
+  async function handleKickoffAccountCommand() {
+    if (activePlayer.toLowerCase() !== "colton") {
+      $("#community-chat-status").textContent = "THIS COMMAND IS OWNER-ONLY.";
+      return;
+    }
+    const password = window.prompt("OWNER PASSWORD");
+    if (password === null) return;
+    if (password !== "12345") {
+      $("#community-chat-status").textContent = "INCORRECT OWNER PASSWORD.";
+      return;
+    }
+    if (!communityDb || !communityUser) {
+      $("#community-chat-status").textContent = "FIREBASE IS NOT CONNECTED.";
+      return;
+    }
+
+    try {
+      $("#community-chat-status").textContent = "LOADING CONNECTED DEVICES...";
+      const snapshot = await communityDb.ref("presence/veyaora").once("value");
+      const accounts = new Map();
+      snapshot.forEach(child => {
+        const device = child.val() || {};
+        if (!isPresenceActive(device)) return;
+        const account = ALLOWED_PLAYERS.find(name => name.toLowerCase() === String(device.player || "").toLowerCase());
+        if (!account) return;
+        if (!accounts.has(account)) accounts.set(account, []);
+        accounts.get(account).push({uid:child.key,device});
+      });
+
+      const names = Array.from(accounts.keys()).sort((a,b) => a.localeCompare(b));
+      if (!names.length) {
+        $("#community-chat-status").textContent = "NO CONNECTED DEVICES FOUND.";
+        return;
+      }
+      const accountList = names.map((name,index) => (index + 1) + ". " + name + " (" + accounts.get(name).length + " device(s))").join("\n");
+      const accountChoice = window.prompt("CHOOSE AN ACCOUNT:\n" + accountList + "\n\nENTER THE NUMBER");
+      if (accountChoice === null) return;
+      const accountIndex = Number.parseInt(accountChoice,10) - 1;
+      if (!Number.isInteger(accountIndex) || accountIndex < 0 || accountIndex >= names.length) {
+        $("#community-chat-status").textContent = "INVALID ACCOUNT SELECTION.";
+        return;
+      }
+
+      const selectedAccount = names[accountIndex];
+      const devices = accounts.get(selectedAccount);
+      const deviceList = devices.map((entry,index) => {
+        const name = String(entry.device.name || entry.device.player || selectedAccount).slice(0,24);
+        const activity = String(entry.device.activity || "In Arcade").slice(0,40);
+        return (index + 1) + ". " + name + " — " + activity + " [..." + entry.uid.slice(-6) + "]";
+      }).join("\n");
+      const deviceChoice = window.prompt("CHOOSE A DEVICE FOR " + selectedAccount.toUpperCase() + ":\n" + deviceList + "\n\nENTER THE NUMBER");
+      if (deviceChoice === null) return;
+      const deviceIndex = Number.parseInt(deviceChoice,10) - 1;
+      if (!Number.isInteger(deviceIndex) || deviceIndex < 0 || deviceIndex >= devices.length) {
+        $("#community-chat-status").textContent = "INVALID DEVICE SELECTION.";
+        return;
+      }
+
+      const target = devices[deviceIndex];
+      const deviceName = String(target.device.name || target.device.player || selectedAccount).slice(0,24);
+      if (!window.confirm("LOG OUT " + deviceName + " (" + selectedAccount + ") FROM THIS DEVICE?")) return;
+
+      const requestId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,10);
+      await communityDb.ref("kickRequests").child(target.uid).set({
+        targetUid:target.uid,
+        requestedBy:"Colton",
+        requestId,
+        createdAt:firebase.database.ServerValue.TIMESTAMP
+      });
+      $("#community-chat-status").textContent = "LOGOUT REQUEST SENT TO " + deviceName.toUpperCase() + ".";
+    } catch (_) {
+      $("#community-chat-status").textContent = "COULDN’T LOAD DEVICES OR SEND THE LOGOUT REQUEST. CHECK FIREBASE RULES.";
+    }
+  }
+
+  function watchDeviceKickRequests(db, uid) {
+    const requestRef = db.ref("kickRequests").child(uid);
+    let initialized = false;
+    let lastRequestId = null;
+    requestRef.on("value", snapshot => {
+      const request = snapshot.val();
+      const requestId = request && request.requestId;
+      if (!initialized) {
+        initialized = true;
+        lastRequestId = requestId || null;
+        return;
+      }
+      if (!request || request.targetUid !== uid || !requestId || requestId === lastRequestId) return;
+      lastRequestId = requestId;
+      deviceKicked = true;
+      sessionStorage.removeItem("veyaoraArcadeLoggedIn");
+      if (communityPresenceRef) communityPresenceRef.remove().catch(() => {});
+      showLogin();
+      loginError.textContent = "THIS DEVICE WAS LOGGED OUT BY THE ACCOUNT OWNER.";
+    }, () => {});
+  }
+
   $("#community-chat-form").addEventListener("submit", async event => {
     event.preventDefault();
     const input = $("#community-chat-input");
@@ -715,6 +815,11 @@
     const message = input.value.trim();
     if (!message || !communityDb || !communityUser) return;
     const lowerMessage = message.toLowerCase();
+    if (lowerMessage === "/kickoffaccount") {
+      input.value = "";
+      await handleKickoffAccountCommand();
+      return;
+    }
     const phoneCommand = lowerMessage === "/phone" || lowerMessage.startsWith("/phone ");
     const phoneText = phoneCommand ? message.slice(6).trim() : "";
     if (phoneCommand && !phoneText) {
@@ -1686,6 +1791,7 @@
         communityDb = db;
         const mine = presence.child(communityUser.uid);
         communityPresenceRef = mine;
+        watchDeviceKickRequests(db, communityUser.uid);
         let presenceConnected = false;
         window.setInterval(() => {
           if (presenceConnected) {
@@ -1694,7 +1800,7 @@
         },15000);
         db.ref(".info/connected").on("value",snapshot => {
           presenceConnected = snapshot.val() === true;
-          if (presenceConnected) {
+          if (presenceConnected && !deviceKicked) {
             mine.onDisconnect().remove().then(() => mine.set({
               since:firebase.database.ServerValue.TIMESTAMP,
               lastSeen:firebase.database.ServerValue.TIMESTAMP,
