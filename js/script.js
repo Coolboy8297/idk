@@ -1232,18 +1232,22 @@
     if(!tile){tile=document.createElement("div");tile.dataset.groupPeer=id;tile.style.cssText="min-width:0;padding:8px;background:rgba(255,255,255,.06);border-radius:8px";
       const name=document.createElement("strong");name.textContent=label;name.style.display="block";
       const video=document.createElement("video");video.autoplay=true;video.playsInline=true;video.style.cssText="width:100%;max-height:220px;object-fit:cover";video.hidden=true;
-      const audio=document.createElement("audio");audio.autoplay=true;tile.append(name,video,audio);host.append(tile);}
+      const debug=document.createElement("small");debug.dataset.groupVideoDebug="";debug.style.cssText="display:block;opacity:.8;margin-top:4px";
+      const audio=document.createElement("audio");audio.autoplay=true;tile.append(name,video,debug,audio);host.append(tile);}
     const video=tile.querySelector("video"),audio=tile.querySelector("audio");
     tile.querySelector("strong").textContent=label+(local?" · YOU":"");
     video.srcObject=stream;
-    // Keep the video element muted on every device so autoplay is allowed.
-    // Remote audio is played separately by the audio element below.
     video.muted=true;
     const videoTracks=stream.getVideoTracks();
-    video.hidden=!videoTracks.some(t=>t.readyState==="live"&&!t.muted);
+    const liveVideo=videoTracks.find(t=>t.readyState==="live");
+    const activeVideo=videoTracks.find(t=>t.readyState==="live"&&!t.muted);
+    video.hidden=!activeVideo;
+    tile.querySelector("[data-group-video-debug]").textContent=local
+      ?(liveVideo?"CAMERA TRACK: LIVE"+(liveVideo.enabled?" · ENABLED":" · DISABLED"):"CAMERA TRACK: MISSING")
+      :(liveVideo?(activeVideo?"REMOTE VIDEO: ACTIVE":"REMOTE VIDEO: TRACK RECEIVED, MUTED"):"REMOTE VIDEO: NO TRACK RECEIVED");
     videoTracks.forEach(track=>{
-      track.onunmute=()=>{video.hidden=false;video.play().catch(()=>{});};
-      track.onmute=()=>{video.hidden=true;};
+      track.onunmute=()=>{video.hidden=false;tile.querySelector("[data-group-video-debug]").textContent=local?"CAMERA TRACK: LIVE · ENABLED":"REMOTE VIDEO: ACTIVE";video.play().catch(()=>{});};
+      track.onmute=()=>{video.hidden=true;tile.querySelector("[data-group-video-debug]").textContent=local?"CAMERA TRACK: MUTED":"REMOTE VIDEO: TRACK RECEIVED, MUTED";};
     });
     audio.srcObject=stream;
     audio.muted=local;
@@ -1307,11 +1311,19 @@
     const flush=async()=>{for(const ice of entry.pending.splice(0)){try{await pc.addIceCandidate(ice);}catch(_){}}};
     if(communityUser.uid===uidA){
       const offer=await pc.createOffer(); await pc.setLocalDescription(offer);
+      const offerHasVideo=/^m=video /m.test(offer.sdp||"");
+      console.info("[VEYAORA GROUP DEBUG]",{peer:peerName,role:"offerer",localCamera:cameraTrack?{readyState:cameraTrack.readyState,enabled:cameraTrack.enabled,muted:cameraTrack.muted}:null,offerHasVideo,videoMLine:(offer.sdp||"").split("\\r\\n").filter(line=>line.startsWith("m=video"))});
+      groupStatus("GROUP DEBUG · "+peerName.toUpperCase()+" · "+(cameraTrack&&cameraTrack.readyState==="live"?"CAMERA LIVE":"NO LOCAL CAMERA")+" · "+(offerHasVideo?"VIDEO IN OFFER":"NO VIDEO IN OFFER"));
       await pairRef.child("offer").set({type:offer.type,sdp:offer.sdp});
       entry.answerRef=pairRef.child("answer");
       entry.answerRef.on("value",async snap=>{
         if(!snap.exists()||pc.remoteDescription||activeGroupCall!==call)return;
-        try{await pc.setRemoteDescription(new RTCSessionDescription(snap.val()));await flush();}catch(_){groupStatus("COULDN’T APPLY CALL ANSWER.");}
+        try{
+          await pc.setRemoteDescription(new RTCSessionDescription(snap.val()));await flush();
+          const answerHasVideo=/^m=video /m.test(snap.val()?.sdp||"");
+          console.info("[VEYAORA GROUP DEBUG]",{peer:peerName,role:"offerer",remoteAnswerHasVideo:answerHasVideo,videoTransceivers:pc.getTransceivers().filter(t=>t.receiver.track.kind==="video").map(t=>({direction:t.direction,currentDirection:t.currentDirection,senderTrack:!!t.sender.track}))});
+          groupStatus("GROUP DEBUG · "+peerName.toUpperCase()+" · "+(answerHasVideo?"REMOTE VIDEO ANSWER OK":"REMOTE ANSWER HAS NO VIDEO"));
+        }catch(_){groupStatus("COULDN’T APPLY CALL ANSWER.");}
       });
     }else{
       entry.offerRef=pairRef.child("offer");
@@ -1320,6 +1332,10 @@
         try{
           await pc.setRemoteDescription(new RTCSessionDescription(snap.val())); await flush();
           const answer=await pc.createAnswer(); await pc.setLocalDescription(answer);
+          const offerHasVideo=/^m=video /m.test(snap.val()?.sdp||"");
+          const answerHasVideo=/^m=video /m.test(answer.sdp||"");
+          console.info("[VEYAORA GROUP DEBUG]",{peer:peerName,role:"answerer",localCamera:cameraTrack?{readyState:cameraTrack.readyState,enabled:cameraTrack.enabled,muted:cameraTrack.muted}:null,remoteOfferHasVideo:offerHasVideo,localAnswerHasVideo:answerHasVideo,videoTransceivers:pc.getTransceivers().filter(t=>t.receiver.track.kind==="video").map(t=>({direction:t.direction,currentDirection:t.currentDirection,senderTrack:!!t.sender.track,receiverTrackState:t.receiver.track.readyState}))});
+          groupStatus("GROUP DEBUG · "+peerName.toUpperCase()+" · "+(offerHasVideo?"VIDEO OFFER OK":"OFFER HAS NO VIDEO")+" · "+(answerHasVideo?"VIDEO ANSWER OK":"ANSWER HAS NO VIDEO"));
           await pairRef.child("answer").set({type:answer.type,sdp:answer.sdp});
         }catch(_){groupStatus("COULDN’T CONNECT TO "+peerName.toUpperCase()+".");}
       });
