@@ -62,6 +62,9 @@
   let communityUser = null;
   let communityPresenceRef = null;
   let communityMessagesRef = null;
+  let phoneRepliesRef = null;
+  const privatePhoneReplies = new Map();
+  let phoneRepliesInitializing = true;
   let communityReady = null;
   let lastCommunitySend = 0;
   let notificationRef = null;
@@ -569,6 +572,30 @@
       pendingMessageNotifications.clear();
     }).catch(() => { notificationInitializing = false; });
   }
+  function watchPhoneReplies() {
+    if (!communityDb || !communityUser || phoneRepliesRef) return;
+    phoneRepliesInitializing = true;
+    phoneRepliesRef = communityDb.ref("phoneReplies/" + communityUser.uid).limitToLast(50);
+    phoneRepliesRef.on("child_added",snapshot => {
+      const reply = snapshot.val() || {};
+      privatePhoneReplies.set(snapshot.key,reply);
+      if (!phoneRepliesInitializing) {
+        showChatNotification({
+          uid:reply.ownerUid || "",
+          name:reply.senderName || "You",
+          text:"Private reply: " + String(reply.text || "").slice(0,260),
+          createdAt:reply.createdAt
+        });
+        if (communityMessagesRef) communityMessagesRef.once("value").then(renderCommunityMessages).catch(()=>{});
+      }
+    });
+    phoneRepliesRef.once("value").then(snapshot => {
+      snapshot.forEach(child => privatePhoneReplies.set(child.key,child.val() || {}));
+      phoneRepliesInitializing = false;
+      if (communityMessagesRef) communityMessagesRef.once("value").then(renderCommunityMessages).catch(()=>{});
+    }).catch(() => { phoneRepliesInitializing = false; });
+  }
+
   function closeProfileMenu() { if (profileMenu) profileMenu.hidden = true; }
   $$("[data-close-dialog]").forEach(button => button.addEventListener("click",closeOverlays));
   [settingsDialog,friendsDialog,announcementDialog,communityDialog].forEach(dialog => dialog?.addEventListener("click",event => { if (event.target === dialog) closeOverlays(); }));
@@ -640,23 +667,40 @@
     if (!snapshot || !snapshot.exists()) {
       const empty = document.createElement("p");
       empty.className = "community-empty";
-      empty.textContent = "No messages yet. Start the conversation.";
+      empty.textContent = "No public messages yet.";
       list.appendChild(empty);
-      return;
+    } else {
+      snapshot.forEach(child => {
+        const message = child.val() || {};
+        const row = document.createElement("article");
+        row.className = "community-message";
+        const meta = document.createElement("div");
+        meta.className = "community-message-meta";
+        const author = document.createElement("strong");
+        author.textContent = String(message.name || "Player").slice(0,18);
+        const time = document.createElement("time");
+        const stamp = Number(message.createdAt);
+        time.textContent = Number.isFinite(stamp) && stamp > 0 ? new Date(stamp).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}) : "JUST NOW";
+        const body = document.createElement("p");
+        body.textContent = String(message.text || "").slice(0,300);
+        meta.append(author,time);
+        row.append(meta,body);
+        list.appendChild(row);
+      });
     }
-    snapshot.forEach(child => {
-      const message = child.val() || {};
+    privatePhoneReplies.forEach(reply => {
       const row = document.createElement("article");
       row.className = "community-message";
+      row.style.borderLeft = "2px solid var(--accent)";
       const meta = document.createElement("div");
       meta.className = "community-message-meta";
       const author = document.createElement("strong");
-      author.textContent = String(message.name || "Player").slice(0,18);
+      author.textContent = String(reply.senderName || "You").slice(0,18) + " · PRIVATE REPLY";
       const time = document.createElement("time");
-      const stamp = Number(message.createdAt);
+      const stamp = Number(reply.createdAt);
       time.textContent = Number.isFinite(stamp) && stamp > 0 ? new Date(stamp).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}) : "JUST NOW";
       const body = document.createElement("p");
-      body.textContent = String(message.text || "").slice(0,300);
+      body.textContent = String(reply.text || "").slice(0,300);
       meta.append(author,time);
       row.append(meta,body);
       list.appendChild(row);
@@ -669,7 +713,19 @@
     const input = $("#community-chat-input");
     const send = $("#community-send");
     const message = input.value.trim();
-    if (!message || message.length > 300 || !communityDb || !communityUser) return;
+    if (!message || !communityDb || !communityUser) return;
+    const lowerMessage = message.toLowerCase();
+    const phoneCommand = lowerMessage === "/phone" || lowerMessage.startsWith("/phone ");
+    const phoneText = phoneCommand ? message.slice(6).trim() : "";
+    if (phoneCommand && !phoneText) {
+      $("#community-chat-status").textContent = "USE /PHONE FOLLOWED BY YOUR MESSAGE.";
+      return;
+    }
+    if (phoneCommand && phoneText.length > 300) {
+      $("#community-chat-status").textContent = "PHONE MESSAGE IS TOO LONG · 300 CHARACTERS MAX.";
+      return;
+    }
+    if (!phoneCommand && message.length > 300) return;
     const now = Date.now();
     if (now - lastCommunitySend < 1800) {
       $("#community-chat-status").textContent = "PLEASE WAIT A MOMENT BEFORE SENDING AGAIN.";
@@ -679,18 +735,34 @@
     send.disabled = true;
     const profile = getProfile(activePlayer);
     try {
-      await communityDb.ref("community/messages").push().set({
-        uid: communityUser.uid,
-        player: activePlayer,
-        name: profile.displayName,
-        avatar: profile.avatar,
-        text: message,
-        createdAt: firebase.database.ServerValue.TIMESTAMP
-      });
-      input.value = "";
-      $("#community-chat-status").textContent = "CONNECTED · LIVE MESSAGES";
-    } catch (_) {
-      $("#community-chat-status").textContent = "MESSAGE NOT SENT · CHECK FIREBASE DATABASE RULES.";
+      if (phoneCommand) {
+        const ownerSnapshot = await communityDb.ref("phoneOwnerUid").once("value");
+        const ownerUid = ownerSnapshot.val();
+        if (typeof ownerUid !== "string" || !ownerUid.trim()) throw new Error("PHONE_NOT_CONFIGURED");
+        await communityDb.ref("phoneInbox").child(ownerUid).child("messages").push().set({
+          senderUid: communityUser.uid,
+          senderName: profile.displayName,
+          text: phoneText,
+          createdAt: firebase.database.ServerValue.TIMESTAMP
+        });
+        input.value = "";
+        $("#community-chat-status").textContent = "SENT PRIVATELY TO PHONE.";
+      } else {
+        await communityDb.ref("community/messages").push().set({
+          uid: communityUser.uid,
+          player: activePlayer,
+          name: profile.displayName,
+          avatar: profile.avatar,
+          text: message,
+          createdAt: firebase.database.ServerValue.TIMESTAMP
+        });
+        input.value = "";
+        $("#community-chat-status").textContent = "CONNECTED · LIVE MESSAGES";
+      }
+    } catch (error) {
+      $("#community-chat-status").textContent = error?.message === "PHONE_NOT_CONFIGURED"
+        ? "PHONE INBOX IS NOT SET UP YET."
+        : (phoneCommand ? "PHONE MESSAGE NOT SENT · CHECK PHONE SETUP / RULES." : "MESSAGE NOT SENT · CHECK FIREBASE DATABASE RULES.");
     } finally {
       send.disabled = false;
       input.focus();
@@ -1634,6 +1706,7 @@
           }
         });
         watchCommunityNotifications();
+        watchPhoneReplies();
         onlinePresenceRef = presence;
         presence.on("value",snapshot => {
           onlinePresenceSnapshot = snapshot;
