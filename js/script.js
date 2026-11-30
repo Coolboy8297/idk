@@ -795,9 +795,19 @@
           const body = document.createElement("span");
           body.textContent = "Open community chat to accept or decline.";
           toast.append(title,body);
-          toast.addEventListener("click",openCommunityChat);
+          toast.addEventListener("click",() => { openCommunityChat(); toast.remove(); });
           host.appendChild(toast);
-          window.setTimeout(() => toast.remove(),8000);
+          window.setTimeout(() => toast.remove(),15000);
+          if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+            try {
+              const notification = new Notification("VEYΛORA · INCOMING CALL", {
+                body:title.textContent + " · " + (invite.callType === "video" ? "Video call" : "Voice call"),
+                tag:"veyaora-incoming-call-" + snapshot.key,
+                requireInteraction:true
+              });
+              notification.onclick = () => { window.focus(); openCommunityChat(); notification.close(); };
+            } catch (_) {}
+          }
         }
       }
     });
@@ -905,7 +915,7 @@
 
   let onlinePresenceSnapshot = null;
 
-  function cleanupCommunityCall(removeRecord = false) {
+  function cleanupCommunityCall(removeRecord = false, keepPanel = false) {
     const call = activeCall;
     if (!call) return;
     activeCall = null;
@@ -924,7 +934,7 @@
     $("#community-camera-toggle").textContent = "CAMERA OFF";
     $("#community-remote-video").srcObject = null;
     $("#community-remote-audio").srcObject = null;
-    if (callPanel) callPanel.hidden = true;
+    if (callPanel && !keepPanel) callPanel.hidden = true;
     renderOnlinePlayers(onlinePresenceSnapshot);
     if (removeRecord && call.role === "caller") {
       call.callRef.remove().catch(() => {});
@@ -955,6 +965,8 @@
       await callRef.child("callerName").set(getProfile(activePlayer).displayName);
       await callRef.child("callType").set(callType);
       await callRef.child("createdAt").set(firebase.database.ServerValue.TIMESTAMP);
+      const createdAtSnapshot = await callRef.child("createdAt").once("value");
+      const createdAt = createdAtSnapshot.val();
       await callRef.child("status").set("ringing");
       call.callRef.child("status").onDisconnect().set("ended");
       showActiveCall(call);
@@ -976,7 +988,7 @@
       await communityDb.ref("incomingCalls/" + peerUid + "/" + call.id).set({
         callerUid:communityUser.uid,calleeUid:peerUid,
         callerName:getProfile(activePlayer).displayName,callType,
-        createdAt:firebase.database.ServerValue.TIMESTAMP
+        createdAt
       });
       call.timeout = window.setTimeout(async () => {
         if (activeCall?.id !== call.id) return;
@@ -989,10 +1001,9 @@
       },45000);
     } catch (error) {
       stream?.getTracks().forEach(track => track.stop());
-      if (activeCall?.role === "caller") cleanupCommunityCall(true);
-      setCallStatus(error?.name === "NotAllowedError" ? "CAMERA/MICROPHONE PERMISSION WAS DENIED." :
-        error?.name === "NotFoundError" ? "NO COMPATIBLE CAMERA OR MICROPHONE WAS FOUND." :
-        "COULDN’T START CALL · CHECK FIREBASE RULES AND DEVICE PERMISSIONS.");
+      if (activeCall?.role === "caller") cleanupCommunityCall(true,true);
+      const detail = String(error?.code || error?.name || error?.message || error || "UNKNOWN ERROR").slice(0,110);
+      setCallStatus("CALL FAILED · " + detail.toUpperCase());
     }
   }
 
@@ -1042,9 +1053,9 @@
       stream?.getTracks().forEach(track => track.stop());
       await callRef.child("status").set("declined").catch(() => {});
       await communityDb.ref("incomingCalls/" + communityUser.uid + "/" + callId).remove().catch(() => {});
-      if (activeCall?.id === callId) cleanupCommunityCall(false);
-      setCallStatus(error?.name === "NotAllowedError" ? "PERMISSION DENIED · CALL NOT JOINED." :
-        "COULDN’T JOIN CALL · CHECK FIREBASE RULES AND DEVICE PERMISSIONS.");
+      if (activeCall?.id === callId) cleanupCommunityCall(false,true);
+      const detail = String(error?.code || error?.name || error?.message || error || "UNKNOWN ERROR").slice(0,110);
+      setCallStatus("JOIN FAILED · " + detail.toUpperCase());
     }
   }
 
@@ -1059,7 +1070,10 @@
 
   async function endCommunityCall() {
     const call = activeCall;
-    if (!call) return;
+    if (!call) {
+      if (callPanel) callPanel.hidden = true;
+      return;
+    }
     setCallStatus("ENDING CALL...");
     await call.callRef.child("status").set("ended").catch(() => {});
     if (call.role === "caller") cleanupCommunityCall(true);
