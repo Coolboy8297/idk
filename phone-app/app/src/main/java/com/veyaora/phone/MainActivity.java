@@ -126,6 +126,13 @@ public class MainActivity extends Activity {
         notifications.setOnClickListener(v -> requestNotificationAccess());
         root.addView(notifications);
 
+        Button stopNotifications = button("DISABLE MESSAGE NOTIFICATIONS");
+        stopNotifications.setOnClickListener(v -> {
+            stopService(new Intent(this, PhoneNotificationService.class));
+            Toast.makeText(this, "Message notifications stopped", Toast.LENGTH_SHORT).show();
+        });
+        root.addView(stopNotifications);
+
         TextView inboxTitle = new TextView(this);
         inboxTitle.setText("INBOX");
         inboxTitle.setTextColor(textColor);
