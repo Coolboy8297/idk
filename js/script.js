@@ -1219,7 +1219,8 @@
     const audioTrack=call.stream.getAudioTracks()[0];
     const audioSender=audioTrack?pc.addTrack(audioTrack,call.stream):null;
     const cameraTrack=call.stream.getVideoTracks()[0];
-    if(cameraTrack) await videoTransceiver.sender.replaceTrack(cameraTrack);
+    const outgoingVideo=call.screenTrack||cameraTrack;
+    if(outgoingVideo) await videoTransceiver.sender.replaceTrack(outgoingVideo);
     const entry={pc,pairRef,peerUid,peerName,pending:[],offerRef:null,answerRef:null,candidateRef:null,senders:[videoTransceiver.sender],videoSender:videoTransceiver.sender};
     if(audioSender) entry.senders.push(audioSender);
     call.peers.set(peerUid,entry);
