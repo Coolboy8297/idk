@@ -195,6 +195,24 @@
         <button class="dialog-close" type="button" data-close-dialog aria-label="Close community chat">×</button>
       </div>
       <div class="community-status-row"><span class="status-light"></span><span id="community-chat-status" role="status">CONNECTING TO COMMUNITY...</span><span class="community-online-count"><strong id="community-online-count">—</strong> ONLINE</span></div>
+      <section class="community-online-panel" aria-label="Online players">
+        <div class="community-section-label">ONLINE PLAYERS · START A CALL</div>
+        <div id="community-online-users" class="community-online-users"><p class="community-empty">Loading online players...</p></div>
+      </section>
+      <div id="community-incoming-calls" class="community-incoming-calls" hidden></div>
+      <section id="community-call-panel" class="community-call-panel" hidden aria-label="Active call">
+        <div class="community-call-heading"><strong id="community-call-title">CALL</strong><span id="community-call-status" role="status">CONNECTING...</span></div>
+        <div class="community-call-media">
+          <video id="community-remote-video" autoplay playsinline hidden></video>
+          <audio id="community-remote-audio" autoplay hidden></audio>
+          <video id="community-local-video" autoplay muted playsinline hidden></video>
+        </div>
+        <div class="community-call-controls">
+          <button id="community-call-mute" class="button button-secondary" type="button">MUTE MIC</button>
+          <button id="community-camera-toggle" class="button button-secondary" type="button">CAMERA OFF</button>
+          <button id="community-call-end" class="button button-danger" type="button">HANG UP</button>
+        </div>
+      </section>
       <div id="community-messages" class="community-messages" aria-live="polite" aria-label="Community messages"><p class="community-empty">Messages will appear here.</p></div>
       <form id="community-chat-form" class="community-chat-form">
         <label class="sr-only" for="community-chat-input">Write a message</label>
