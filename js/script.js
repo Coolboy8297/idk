@@ -1231,9 +1231,24 @@
     let tile=host.querySelector('[data-group-peer="'+id+'"]');
     if(!tile){tile=document.createElement("div");tile.dataset.groupPeer=id;tile.style.cssText="min-width:0;padding:8px;background:rgba(255,255,255,.06);border-radius:8px";
       const name=document.createElement("strong");name.textContent=label;name.style.display="block";
-      const video=document.createElement("video");video.autoplay=true;video.playsInline=true;video.style.cssText="width:100%;max-height:220px;object-fit:cover";video.hidden=true;
+      const video=document.createElement("video");video.autoplay=true;video.playsInline=true;video.style.cssText="width:100%;max-height:220px;object-fit:cover;background:#000";video.hidden=true;
+      const fullscreen=document.createElement("button");fullscreen.type="button";fullscreen.className="button button-secondary";fullscreen.textContent="FULL SCREEN";fullscreen.disabled=true;fullscreen.style.cssText="margin-top:6px;width:100%";
+      fullscreen.addEventListener("click",async()=>{
+        try{
+          if(document.fullscreenElement===video){await document.exitFullscreen();return;}
+          if(document.fullscreenElement)await document.exitFullscreen();
+          if(video.requestFullscreen){
+            video.style.width="100vw";video.style.height="100vh";video.style.maxHeight="none";video.style.objectFit="contain";
+            await video.requestFullscreen();
+          }else if(video.webkitEnterFullscreen){video.webkitEnterFullscreen();}
+          else groupStatus("FULL SCREEN ISN’T SUPPORTED IN THIS BROWSER.");
+        }catch(_){groupStatus("COULDN’T OPEN FULL SCREEN · USE YOUR BROWSER CONTROLS.");}
+      });
+      video.addEventListener("fullscreenchange",()=>{
+        if(document.fullscreenElement!==video){video.style.width="100%";video.style.height="";video.style.maxHeight="220px";video.style.objectFit="cover";}
+      });
       const debug=document.createElement("small");debug.dataset.groupVideoDebug="";debug.style.cssText="display:block;opacity:.8;margin-top:4px";
-      const audio=document.createElement("audio");audio.autoplay=true;tile.append(name,video,debug,audio);host.append(tile);}
+      const audio=document.createElement("audio");audio.autoplay=true;tile.append(name,video,fullscreen,debug,audio);host.append(tile);}
     const video=tile.querySelector("video"),audio=tile.querySelector("audio");
     tile.querySelector("strong").textContent=label+(local?" · YOU":"");
     video.srcObject=stream;
@@ -1242,12 +1257,13 @@
     const liveVideo=videoTracks.find(t=>t.readyState==="live");
     const activeVideo=videoTracks.find(t=>t.readyState==="live"&&!t.muted);
     video.hidden=!activeVideo;
+    tile.querySelector("button").disabled=!activeVideo;
     tile.querySelector("[data-group-video-debug]").textContent=local
       ?(liveVideo?"CAMERA TRACK: LIVE"+(liveVideo.enabled?" · ENABLED":" · DISABLED"):"CAMERA TRACK: MISSING")
       :(liveVideo?(activeVideo?"REMOTE VIDEO: ACTIVE":"REMOTE VIDEO: TRACK RECEIVED, MUTED"):"REMOTE VIDEO: NO TRACK RECEIVED");
     videoTracks.forEach(track=>{
-      track.onunmute=()=>{video.hidden=false;tile.querySelector("[data-group-video-debug]").textContent=local?"CAMERA TRACK: LIVE · ENABLED":"REMOTE VIDEO: ACTIVE";video.play().catch(()=>{});};
-      track.onmute=()=>{video.hidden=true;tile.querySelector("[data-group-video-debug]").textContent=local?"CAMERA TRACK: MUTED":"REMOTE VIDEO: TRACK RECEIVED, MUTED";};
+      track.onunmute=()=>{video.hidden=false;tile.querySelector("button").disabled=false;tile.querySelector("[data-group-video-debug]").textContent=local?"CAMERA TRACK: LIVE · ENABLED":"REMOTE VIDEO: ACTIVE";video.play().catch(()=>{});};
+      track.onmute=()=>{video.hidden=true;tile.querySelector("button").disabled=true;tile.querySelector("[data-group-video-debug]").textContent=local?"CAMERA TRACK: MUTED":"REMOTE VIDEO: TRACK RECEIVED, MUTED";};
     });
     audio.srcObject=stream;
     audio.muted=local;
