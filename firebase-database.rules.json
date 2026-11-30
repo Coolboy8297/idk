@@ -164,6 +164,94 @@
         },
         ".read": "auth != null && auth.uid === $uid"
       }
+    },
+    "groupCalls": {
+      "$callId": {
+        ".read": "auth != null && (data.child('participants').child(auth.uid).exists() || root.child('groupInvites').child(auth.uid).child($callId).exists())",
+        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || (data.exists() && data.child('hostUid').val() === auth.uid && !newData.exists()))",
+        ".validate": "newData.hasChildren(['hostUid','hostName','callType','createdAt','status','participants']) && newData.child('hostUid').isString() && newData.child('hostName').isString() && newData.child('hostName').val().length > 0 && newData.child('hostName').val().length <= 18 && (newData.child('callType').val() === 'voice' || newData.child('callType').val() === 'video') && newData.child('createdAt').isNumber() && (newData.child('status').val() === 'active' || newData.child('status').val() === 'ended') && newData.child('participants').child(newData.child('hostUid').val()).exists()",
+        "hostUid": {
+          ".validate": "newData.isString()"
+        },
+        "hostName": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18"
+        },
+        "callType": {
+          ".validate": "newData.val() === 'voice' || newData.val() === 'video'"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "status": {
+          ".write": "auth != null && root.child('groupCalls').child($callId).child('hostUid').val() === auth.uid && (newData.val() === 'active' || newData.val() === 'ended')",
+          ".validate": "newData.val() === 'active' || newData.val() === 'ended'"
+        },
+        "participants": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && ((!data.exists() && root.child('groupCalls').child($callId).child('status').val() === 'active') || (data.exists() && !newData.exists()))",
+            ".validate": "newData.hasChildren(['name','joinedAt'])",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "connections": {
+          "$uidA": {
+            "$uidB": {
+              ".read": "auth != null && root.child('groupCalls').child($callId).child('participants').child(auth.uid).exists() && root.child('groupCalls').child($callId).child('participants').child($uidA).exists() && root.child('groupCalls').child($callId).child('participants').child($uidB).exists()",
+              "offer": {
+                ".write": "auth != null && auth.uid === $uidA && root.child('groupCalls').child($callId).child('participants').child($uidA).exists() && root.child('groupCalls').child($callId).child('participants').child($uidB).exists() && !data.exists()",
+                ".validate": "newData.hasChildren(['type','sdp']) && newData.child('type').val() === 'offer' && newData.child('sdp').isString() && newData.child('sdp').val().length <= 20000"
+              },
+              "answer": {
+                ".write": "auth != null && auth.uid === $uidB && root.child('groupCalls').child($callId).child('participants').child($uidA).exists() && root.child('groupCalls').child($callId).child('participants').child($uidB).exists() && !data.exists()",
+                ".validate": "newData.hasChildren(['type','sdp']) && newData.child('type').val() === 'answer' && newData.child('sdp').isString() && newData.child('sdp').val().length <= 20000"
+              },
+              "candidates": {
+                "$fromUid": {
+                  "$candidateId": {
+                    ".write": "auth != null && auth.uid === $fromUid && (auth.uid === $uidA || auth.uid === $uidB) && root.child('groupCalls').child($callId).child('participants').child($uidA).exists() && root.child('groupCalls').child($callId).child('participants').child($uidB).exists() && !data.exists()",
+                    ".validate": "newData.hasChildren(['candidate']) && newData.child('candidate').isString() && newData.child('candidate').val().length <= 2000"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "groupInvites": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$callId": {
+          ".write": "auth != null && ((!data.exists() && newData.exists() && root.child('groupCalls').child($callId).child('status').val() === 'active' && root.child('groupCalls').child($callId).child('participants').child(auth.uid).exists() && !root.child('groupCalls').child($callId).child('participants').child($uid).exists() && newData.child('callerUid').val() === auth.uid) || (data.exists() && !newData.exists() && (auth.uid === $uid || auth.uid === data.child('callerUid').val())))",
+          ".validate": "newData.hasChildren(['callerUid','callerName','callType','createdAt'])",
+          "callerUid": {
+            ".validate": "newData.isString() && newData.val() === auth.uid && root.child('groupCalls').child($callId).child('participants').child(auth.uid).exists()"
+          },
+          "callerName": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 18"
+          },
+          "callType": {
+            ".validate": "newData.val() === 'voice' || newData.val() === 'video'"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }
