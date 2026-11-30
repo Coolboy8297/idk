@@ -531,6 +531,13 @@
     }
   }
 
+  function isRecentCommunityNotification(message) {
+    const createdAt = Number(message?.createdAt);
+    if (!Number.isFinite(createdAt) || createdAt <= 0) return false;
+    const age = Date.now() - createdAt;
+    return age >= -5000 && age <= 30000;
+  }
+
   function watchCommunityNotifications() {
     if (!communityDb || notificationRef) return;
     notificationInitializing = true;
@@ -543,7 +550,9 @@
       if (knownMessageIds.has(snapshot.key)) return;
       knownMessageIds.add(snapshot.key);
       const message = snapshot.val() || {};
-      if (message.uid !== communityUser?.uid) showChatNotification(message);
+      if (message.uid !== communityUser?.uid && isRecentCommunityNotification(message)) {
+        showChatNotification(message);
+      }
     });
     notificationRef.once("value").then(snapshot => {
       snapshot.forEach(child => knownMessageIds.add(child.key));
@@ -551,7 +560,9 @@
       pendingMessageNotifications.forEach((message,id) => {
         if (!knownMessageIds.has(id)) {
           knownMessageIds.add(id);
-          if (message.uid !== communityUser?.uid) showChatNotification(message);
+          if (message.uid !== communityUser?.uid && isRecentCommunityNotification(message)) {
+            showChatNotification(message);
+          }
         }
       });
       pendingMessageNotifications.clear();
