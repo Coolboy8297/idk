@@ -715,6 +715,12 @@
     if (node) node.textContent = message;
   }
 
+  function isPresenceActive(player) {
+    const lastSeen = Number(player?.lastSeen);
+    const age = Date.now() - lastSeen;
+    return Number.isFinite(lastSeen) && lastSeen > 0 && age >= -5000 && age <= 45000;
+  }
+
   function renderOnlinePlayers(snapshot) {
     if (!onlinePlayersHost) return;
     onlinePlayersHost.replaceChildren();
@@ -722,6 +728,7 @@
     snapshot?.forEach(child => {
       if (child.key === communityUser?.uid) return;
       const player = child.val() || {};
+      if (!isPresenceActive(player)) return;
       const name = String(player.name || player.player || "Player").slice(0,18);
       const row = document.createElement("div");
       row.className = "community-online-player";
@@ -1231,10 +1238,18 @@
         communityDb = db;
         const mine = presence.child(communityUser.uid);
         communityPresenceRef = mine;
+        let presenceConnected = false;
+        window.setInterval(() => {
+          if (presenceConnected) {
+            mine.update({lastSeen:firebase.database.ServerValue.TIMESTAMP}).catch(() => {});
+          }
+        },15000);
         db.ref(".info/connected").on("value",snapshot => {
-          if (snapshot.val() === true) {
+          presenceConnected = snapshot.val() === true;
+          if (presenceConnected) {
             mine.onDisconnect().remove().then(() => mine.set({
               since:firebase.database.ServerValue.TIMESTAMP,
+              lastSeen:firebase.database.ServerValue.TIMESTAMP,
               player:activePlayer,
               name:getProfile(activePlayer).displayName,
               avatar:getProfile(activePlayer).avatar
@@ -1245,7 +1260,10 @@
         onlinePresenceRef = presence;
         presence.on("value",snapshot => {
           onlinePresenceSnapshot = snapshot;
-          const total = snapshot.numChildren();
+          let total = 0;
+          snapshot.forEach(child => {
+            if (isPresenceActive(child.val())) total++;
+          });
           if (count) count.textContent = String(total);
           if (communityCount) communityCount.textContent = String(total);
           renderOnlinePlayers(snapshot);
