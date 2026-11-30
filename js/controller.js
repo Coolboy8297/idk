@@ -274,9 +274,6 @@
       if (closeButton && closeButton.id !== "profile-menu") closeButton.click();
       else if (document.querySelector("#profile-menu:not([hidden])")) document.getElementById("profile-menu").hidden = true;
       else if (document.querySelector("#account-request-panel:not([hidden])")) document.getElementById("back-to-login")?.click();
-      else if (document.querySelector("#home-view:not([hidden])") && !document.querySelector("#settings-dialog:not([hidden]),#friends-dialog:not([hidden]),#community-dialog:not([hidden])")) {
-        document.getElementById("sidebar-profile")?.click();
-      }
       else document.activeElement?.blur?.();
     }
     previousMenuButtons[0] = confirm;
@@ -301,8 +298,7 @@
         if (pad) handleMenuController(pad);
         else { previousMenuButtons = []; previousMenuDirection = ""; }
       }
-      ensureControllerUI();
-  requestAnimationFrame(pollController);
+      requestAnimationFrame(pollController);
       return;
     }
 
