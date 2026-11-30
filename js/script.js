@@ -1410,7 +1410,7 @@
       const name=document.createElement("strong");name.textContent=label;name.style.display="block";
       const video=document.createElement("video");video.autoplay=true;video.playsInline=true;video.style.cssText="width:100%;max-height:220px;object-fit:cover;background:#000";video.hidden=true;
       const debug=document.createElement("small");debug.dataset.groupVideoDebug="";debug.style.cssText="display:block;opacity:.8;margin-top:4px";
-      const audio=document.createElement("audio");audio.autoplay=true;tile.append(name,video,debug,audio);host.append(tile);}
+      const audio=document.createElement("audio");audio.autoplay=true;audio.playsInline=true;audio.controls=true;audio.setAttribute("aria-label","Remote call audio");tile.append(name,video,debug,audio);host.append(tile);}
     const video=tile.querySelector("video"),audio=tile.querySelector("audio");
     tile.querySelector("strong").textContent=label+(local?" · YOU":"");
     video.srcObject=stream;
@@ -1428,8 +1428,19 @@
     });
     audio.srcObject=stream;
     audio.muted=local;
+    audio.autoplay=!local;
+    audio.playsInline=true;
+    video.playsInline=true;
     video.play().catch(()=>{});
-    if(!local) audio.play().catch(()=>{});
+    if(!local){
+      // Browsers may block remote autoplay until the user interacts with the page.
+      // Keep native audio controls visible so the listener can start playback manually.
+      audio.play().catch(error=>{
+        groupStatus("REMOTE AUDIO READY · PRESS PLAY IN "+label.toUpperCase()+"'S AUDIO CONTROLS.");
+        console.warn("[VEYΛORA GROUP AUDIO]",label,error?.name||error);
+      });
+      audio.onplaying=()=>groupStatus("REMOTE AUDIO PLAYING · "+label.toUpperCase());
+    }
   }
   async function makeGroupPeer(call,peerUid,peerName) {
     if(call.peers.has(peerUid)||!call.participants[peerUid]) return;
