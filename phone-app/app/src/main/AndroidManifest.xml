@@ -8,6 +8,8 @@
         android:name=".PhoneApplication"
         android:allowBackup="false"
         android:label="VEYΛORA Phone"
+        android:icon="@drawable/ic_veyaora_phone"
+        android:roundIcon="@drawable/ic_veyaora_phone"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">
