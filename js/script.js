@@ -77,54 +77,7 @@
   let activeCall = null;
   const incomingCommunityCalls = new Map();
 
-  // Mandatory maintenance notice: intentionally has no close control or dismissal handler.
-  const maintenanceNotice = document.createElement("div");
-  maintenanceNotice.id = "veyaora-maintenance-notice";
-  maintenanceNotice.setAttribute("role", "dialog");
-  maintenanceNotice.setAttribute("aria-modal", "true");
-  maintenanceNotice.setAttribute("aria-labelledby", "veyaora-maintenance-title");
-  maintenanceNotice.innerHTML = `
-    <div class="veyaora-maintenance-card">
-      <div class="veyaora-maintenance-mark" aria-hidden="true">V.</div>
-      <p class="veyaora-maintenance-eyebrow">SYSTEM ANNOUNCEMENT</p>
-      <h2 id="veyaora-maintenance-title">WE'LL BE BACK SOON</h2>
-      <p>Sorry for the inconvenience. The website will be shut down for the month while it undergoes some much-needed maintenance. We apologize for the inconvenience.</p>
-    </div>`;
-  const maintenanceStyle = document.createElement("style");
-  maintenanceStyle.textContent = `
-    #veyaora-maintenance-notice {
-      position: fixed; inset: 0; z-index: 2147483647; display: grid;
-      place-items: center; padding: 24px; background: rgba(5, 8, 14, .88);
-      -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-    }
-    .veyaora-maintenance-card {
-      box-sizing: border-box; width: min(100%, 480px); padding: 38px;
-      color: #f4f6fb; text-align: center; background: #121824;
-      border: 1px solid rgba(255,255,255,.12); border-radius: 18px;
-      box-shadow: 0 24px 90px rgba(0,0,0,.55);
-      font-family: Inter, system-ui, sans-serif;
-    }
-    .veyaora-maintenance-mark {
-      display: grid; place-items: center; width: 54px; height: 54px;
-      margin: 0 auto 22px; border-radius: 14px; color: #00d2ff;
-      background: rgba(0,210,255,.10); font-size: 23px; font-weight: 800;
-    }
-    .veyaora-maintenance-eyebrow {
-      margin: 0 0 10px; color: #00d2ff; font-size: 11px;
-      font-weight: 800; letter-spacing: .18em;
-    }
-    .veyaora-maintenance-card h2 {
-      margin: 0 0 16px; font-size: clamp(23px, 5vw, 30px);
-      letter-spacing: .04em; line-height: 1.15;
-    }
-    .veyaora-maintenance-card p:last-child {
-      margin: 0; color: #aeb8c9; font-size: 15px; line-height: 1.7;
-    }
-    @media (max-width: 520px) {
-      .veyaora-maintenance-card { padding: 30px 24px; }
-    }`;
-  document.head.appendChild(maintenanceStyle);
-  document.body.appendChild(maintenanceNotice);
+
 
   function showLogin() {
     home.hidden = true;
