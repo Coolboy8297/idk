@@ -1350,7 +1350,7 @@
   groupPanel.className = "community-call-panel";
   groupPanel.id = "community-group-call-panel";
   groupPanel.hidden = true;
-  groupPanel.innerHTML = '<div class="community-call-heading"><strong id="community-group-title">GROUP CALL</strong><span id="community-group-status" role="status">CONNECTING...</span></div><div id="community-group-media" class="community-call-media" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px"></div><div class="community-call-controls"><button id="community-group-mute" class="button button-secondary" type="button">MUTE MIC</button><button id="community-group-camera" class="button button-secondary" type="button">CAMERA OFF</button><button id="community-group-share" class="button button-secondary" type="button">SHARE SCREEN / TAB</button><button id="community-group-fullscreen" class="button button-secondary" type="button">FULL SCREEN</button><button id="community-group-end" class="button button-danger" type="button">LEAVE CALL</button></div>';
+  groupPanel.innerHTML = '<div class="community-call-heading"><strong id="community-group-title">GROUP CALL</strong><span id="community-group-status" role="status">CONNECTING...</span></div><div id="community-group-media" class="community-call-media" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px"></div><div class="community-call-controls"><button id="community-group-mute" class="button button-secondary" type="button">MUTE MIC</button><button id="community-group-camera" class="button button-secondary" type="button">CAMERA ON</button><button id="community-group-share" class="button button-secondary" type="button">SHARE SCREEN / TAB</button><button id="community-group-fullscreen" class="button button-secondary" type="button">FULL SCREEN</button><button id="community-group-end" class="button button-danger" type="button">LEAVE CALL</button></div>';
   callPanel?.insertAdjacentElement("afterend",groupPanel);
   const groupStatus = message => { const node=$("#community-group-status"); if(node) node.textContent=message; setCallStatus(message); };
   const groupName = () => getProfile(activePlayer).displayName;
@@ -1664,7 +1664,7 @@
     }
     groupPanel.hidden=true;$("#community-group-media").replaceChildren();
     $("#community-group-mute").textContent="MUTE MIC";
-    $("#community-group-camera").textContent="CAMERA OFF";
+    $("#community-group-camera").textContent=call.stream.getVideoTracks().some(t=>t.enabled)?"CAMERA ON":"CAMERA OFF";
     $("#community-group-share").textContent="SHARE SCREEN / TAB";
     renderOnlinePlayers(onlinePresenceSnapshot);
   }
@@ -1701,7 +1701,7 @@
   });
   $("#community-group-camera").addEventListener("click",()=>{
     const tracks=activeGroupCall?.stream.getVideoTracks()||[];const enabled=tracks.some(t=>t.enabled);tracks.forEach(t=>t.enabled=!enabled);
-    $("#community-group-camera").textContent=enabled?"CAMERA ON":"CAMERA OFF";
+    $("#community-group-camera").textContent=enabled?"CAMERA OFF":"CAMERA ON";
   });
   $("#community-group-share").addEventListener("click",toggleGroupScreenShare);
   $("#community-group-fullscreen").addEventListener("click",async()=>{
