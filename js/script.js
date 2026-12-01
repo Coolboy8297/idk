@@ -1601,6 +1601,7 @@
       await ref.child("status").onDisconnect().set("ended");
       groupPanel.hidden=false; $("#community-call-panel").hidden=true;
       $("#community-group-title").textContent=(callType==="video"?"VIDEO":"VOICE")+" GROUP CALL";
+      $("#community-group-camera").textContent=stream.getVideoTracks().some(t=>t.enabled)?"CAMERA ON":"CAMERA OFF";
       addGroupTile(uid,"You",stream,true); groupStatus("GROUP CREATED · INVITE UP TO 3 PLAYERS");
       await syncGroupParticipants(call); renderOnlinePlayers(onlinePresenceSnapshot);
     }catch(error){
@@ -1637,6 +1638,7 @@
       incomingGroupCalls.delete(id);renderGroupInvites();
       groupPanel.hidden=false;$("#community-call-panel").hidden=true;
       $("#community-group-title").textContent=(call.callType==="video"?"VIDEO":"VOICE")+" GROUP CALL";
+      $("#community-group-camera").textContent=stream.getVideoTracks().some(t=>t.enabled)?"CAMERA ON":"CAMERA OFF";
       addGroupTile(communityUser.uid,"You",stream,true);groupStatus("JOINING GROUP...");
       await syncGroupParticipants(call);renderOnlinePlayers(onlinePresenceSnapshot);
     }catch(error){
@@ -1664,7 +1666,7 @@
     }
     groupPanel.hidden=true;$("#community-group-media").replaceChildren();
     $("#community-group-mute").textContent="MUTE MIC";
-    $("#community-group-camera").textContent=call.stream.getVideoTracks().some(t=>t.enabled)?"CAMERA ON":"CAMERA OFF";
+    $("#community-group-camera").textContent="CAMERA OFF";
     $("#community-group-share").textContent="SHARE SCREEN / TAB";
     renderOnlinePlayers(onlinePresenceSnapshot);
   }
