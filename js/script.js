@@ -1047,7 +1047,13 @@
       remoteVideo.hidden = false;
       remoteAudio.hidden = true;
       remoteVideo.srcObject = stream;
-      remoteVideo.play().catch(() => {});
+      remoteVideo.autoplay = true;
+      remoteVideo.playsInline = true;
+      remoteVideo.muted = false;
+      remoteVideo.play().catch(error => {
+        setCallStatus("VIDEO RECEIVED · PRESS PLAY IF VIDEO DOES NOT START.");
+        console.warn("[VEYΛORA VIDEO PLAYBACK]",error?.name || error);
+      });
     } else {
       remoteVideo.hidden = true;
       remoteAudio.hidden = false;
@@ -1199,6 +1205,11 @@
       showActiveCall(call);
       const pc = createCallPeer(call);
       stream.getTracks().forEach(track => pc.addTrack(track,stream));
+      // Always negotiate a video receive slot for video calls. If this caller's
+      // camera is unavailable, the other participant can still send video.
+      if (callType === "video" && !stream.getVideoTracks().length) {
+        pc.addTransceiver("video",{direction:"recvonly"});
+      }
       listenForIce(call,"calleeCandidates");
       call.answerRef = callRef.child("answer");
       call.answerRef.on("value",async snapshot => {
@@ -1267,6 +1278,8 @@
       listenForIce(call,"callerCandidates");
       await flushPendingIce(call);
       stream.getTracks().forEach(track => pc.addTrack(track,stream));
+      // The caller now always offers a video m-line for video calls, even when
+      // their own camera is unavailable, so this side can still send its camera.
       watchActiveCallStatus(call);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
