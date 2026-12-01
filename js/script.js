@@ -18,8 +18,7 @@
     { version: "Indev", file: "indev.html" }
   ];
   const ALLOWED_PLAYERS = ["colton", "ethan", "john", "noah"];
-  const DECEMBER_ACCESS_DATE = new Date(2026, 11, 1);
-  const getRequiredLoginKey = () => new Date() >= DECEMBER_ACCESS_DATE ? "150130056" : "letmein";
+  const getRequiredLoginKey = () => "letmein";
   const AVATARS = ["V.", "⚡", "🎮", "👾", "🦊", "🚀", "🌙", "💠"];
   const store = {
     get(key, fallback) { try { const value = localStorage.getItem(key); return value === null ? fallback : JSON.parse(value); } catch (_) { return fallback; } },
