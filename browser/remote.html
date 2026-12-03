@@ -58,7 +58,7 @@ image.addEventListener("pointerdown",e=>{
  image.focus();const r=image.getBoundingClientRect();
  send({type:"click",x:(e.clientX-r.left)*1280/r.width,y:(e.clientY-r.top)*800/r.height});
 });
-image.addEventListener("wheel",e=>{e.preventDefault();send({type:"scroll",delta:e.deltaY)},{passive:false});
+image.addEventListener("wheel",e=>{e.preventDefault();send({type:"scroll",delta:e.deltaY});},{passive:false});
 image.addEventListener("keydown",e=>{
  if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){send({type:"type",text:e.key});e.preventDefault();return}
  const allowed=["Enter","Backspace","Tab","Escape","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," "];
