@@ -12,7 +12,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/idk/css/style.css?v=community-calls-20261129-1">
-  <link rel="stylesheet" href="/idk/css/desktop.css?v=desktop-20261202-1">
 </head>
 <body>
 <section id="login-view" class="login-screen" hidden aria-labelledby="login-title">
@@ -69,6 +68,7 @@
       <button class="nav-item active" type="button" data-view="discover"><span class="nav-symbol">⌂</span><span>Home</span><kbd>01</kbd></button>
       <button class="nav-item" type="button" data-view="library"><span class="nav-symbol">▦</span><span>Game library</span><kbd>02</kbd></button>
       <button class="nav-item" type="button" data-view="favorites"><span class="nav-symbol">♡</span><span>Favorites</span><kbd>03</kbd></button>
+      <button class="nav-item" id="nav-navigator" type="button"><span class="nav-symbol">◎</span><span>Navigator</span><span class="nav-count">APP</span></button>
       <div class="sidebar-rule"></div>
       <div class="side-label">NETWORK</div>
       <button class="nav-item" id="nav-friends" type="button"><span class="nav-symbol">◎</span><span>Friends</span><span class="nav-count">4</span></button>
@@ -236,6 +236,23 @@
     </section>
   </div>
 
+
+  <section id="navigator-app" class="dialog-backdrop navigator-backdrop" hidden aria-label="VEYΛORA Navigator">
+    <div class="navigator-window">
+      <header class="navigator-heading">
+        <div><p class="eyebrow">VEYΛORA / APPLICATION</p><h2>Navigator<span class="accent-dot">.</span></h2></div>
+        <button id="navigator-close" class="dialog-close" type="button" aria-label="Close Navigator">×</button>
+      </header>
+      <div class="navigator-toolbar">
+        <button type="button" id="navigator-back" aria-label="Back" title="Back">←</button>
+        <button type="button" id="navigator-home" aria-label="Home" title="Home">⌂</button>
+        <input id="navigator-address" type="text" placeholder="Search or enter a website address" autocomplete="url" spellcheck="false">
+        <button type="button" id="navigator-go">GO ↗</button>
+      </div>
+      <iframe id="navigator-frame" class="navigator-frame" src="browser/remote.html" title="VEYΛORA remote browser" allow="clipboard-read; clipboard-write" referrerpolicy="strict-origin"></iframe>
+    </div>
+  </section>
+
   <div id="chat-notification-stack" class="chat-notification-stack" aria-live="polite" aria-label="New chat messages"></div>
 
   <div id="december-overhaul-dialog" class="dialog-backdrop" hidden>
@@ -264,6 +281,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="/idk/js/script.js?v=phone-command-20261130-1"></script>
   <script src="/idk/js/controller.js?v=controller-menu-20261130-1"></script>
-  <script src="/idk/js/desktop.js?v=desktop-20261202-1"></script>
+  <script src="/idk/js/navigator.js?v=navigator-app-20261202-1"></script>
 </body>
 </html>
