@@ -18,7 +18,7 @@
   function normalizeUrl(value) {
     let v = String(value || "").trim();
     if (!v) return "";
-    if (!/^[a-zA-Z][a-zA-Z\\d+.-]*:\/\//.test(v)) {
+    if (!/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(v)) {
       v = v.includes(".") && !v.includes(" ")
         ? "https://" + v
         : "https://www.google.com/search?q=" + encodeURIComponent(v);
