@@ -110,7 +110,9 @@ async function handleMessage(ws, message) {
           return route.continue();
         });
       }
+      console.log("[browser] Navigating to " + new URL(url).hostname);
       await activePage.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+      console.log("[browser] Loaded " + new URL(url).hostname);
       send("status", { message: "Loaded " + new URL(url).hostname });
       await sendScreenshot(ws);
     } else if (!activePage || activePage.isClosed()) {
@@ -137,6 +139,7 @@ async function handleMessage(ws, message) {
     }
     await sendScreenshot(ws);
   } catch (error) {
+    console.error("[browser] Action failed:", error && error.stack ? error.stack : error);
     send("status", { message: error.message || "Browser action failed." });
   }
 }
@@ -153,16 +156,21 @@ server.on("upgrade", (request, socket, head) => {
 });
 
 wss.on("connection", ws => {
+  console.log("[ws] Client connected.");
   if (activeSocket && activeSocket.readyState === 1) activeSocket.close(4001, "A new browser session connected.");
   activeSocket = ws;
   stopScreenshots();
   screenshotTimer = setInterval(() => sendScreenshot(ws), 900);
   ws.send(JSON.stringify({ type: "status", message: "Connected. Enter a website address." }));
   ws.on("message", message => handleMessage(ws, message));
-  ws.on("close", () => {
-    if (activeSocket === ws) activeSocket = null;
-    stopScreenshots();
+  ws.on("close", (code, reason) => {
+    console.log("[ws] Client disconnected. Code:", code, "Reason:", reason.toString());
+    if (activeSocket === ws) {
+      activeSocket = null;
+      stopScreenshots();
+    }
   });
+  ws.on("error", error => console.error("[ws] Socket error:", error.message));
 });
 
 server.listen(PORT, "0.0.0.0", () => {
