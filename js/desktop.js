@@ -21,7 +21,7 @@
     </div>
     <div class="desk-window" id="desk-window-navigator" data-app-window="navigator" hidden style="z-index:3">
       <div class="desk-titlebar"><div class="desk-window-title"><span>◎</span> VEYΛORA Navigator</div><div class="desk-window-controls"><button data-minimize aria-label="Minimize">—</button><button data-maximize aria-label="Maximize">□</button><button class="desk-close" data-close aria-label="Close">×</button></div></div>
-      <div class="desk-window-body browser-body"><div class="desk-browser-toolbar"><button data-browser-back title="Back">←</button><button data-browser-home title="Home">⌂</button><input class="desk-address" id="desk-address" type="url" placeholder="Search or enter a website address"><button data-browser-go>GO ↗</button><button data-browser-external title="Open in a full browser tab">↗</button></div><div class="desk-browser-home" id="desk-browser-home"><div style="font:10px 'DM Mono',monospace;letter-spacing:2px;color:#76d8ff">VEYΛORA / NAVIGATOR</div><h2>Where to next?</h2><p>Enter a web address or search the web.</p><div class="desk-browser-links"><button data-quick-url="https://www.google.com">Google</button><button data-quick-url="https://www.wikipedia.org">Wikipedia</button><button data-quick-url="https://www.youtube.com">YouTube</button></div><p style="font-size:10px;margin-top:32px">Some websites block embedding. Use ↗ to open them in your normal browser.</p></div><iframe class="desk-browser-frame" id="desk-browser-frame" title="Navigator web page" hidden referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+      <div class="desk-window-body browser-body"><div class="desk-browser-toolbar"><button data-browser-back title="Back">←</button><button data-browser-home title="Home">⌂</button><input class="desk-address" id="desk-address" type="url" placeholder="Search or enter a website address"><button data-browser-go>GO ↗</button><button data-browser-external title="Open in a full browser tab">↗</button></div><div class="desk-browser-home" id="desk-browser-home"><div style="font:10px 'DM Mono',monospace;letter-spacing:2px;color:#76d8ff">VEYΛORA / NAVIGATOR</div><h2>Where to next?</h2><p>Enter a web address or search the web.</p><div class="desk-browser-links"><button data-quick-url="https://www.google.com">Google</button><button data-quick-url="https://www.wikipedia.org">Wikipedia</button><button data-quick-url="https://www.youtube.com">YouTube</button></div><p style="font-size:10px;margin-top:32px">Some websites block embedding. Use ↗ to open them in your normal browser.</p></div><iframe class="desk-browser-frame" id="desk-browser-frame" title="VEYΛORA remote browser" src="browser/remote.html" referrerpolicy="strict-origin"></iframe></div>
     </div>
     <div class="desk-window" data-app-window="about" hidden style="z-index:4"><div class="desk-titlebar"><div class="desk-window-title"><span>V</span> About VEYΛORA Desktop</div><div class="desk-window-controls"><button data-minimize>—</button><button data-maximize>□</button><button class="desk-close" data-close>×</button></div></div><div class="desk-window-body"><div class="desk-app-content"><p style="font:10px 'DM Mono',monospace;color:#7bdcff;letter-spacing:2px">SYSTEM INFORMATION</p><h2>VEYΛORA Desktop</h2><p>A desktop-style home for the VEYΛORA Arcade website. Existing player accounts, community chat, online presence, and game library remain powered by the original site.</p><div class="desk-app-grid"><div class="desk-app-tile"><span>▦</span><strong>Arcade</strong><small>Game library and launcher</small></div><div class="desk-app-tile"><span>◎</span><strong>Navigator</strong><small>Web content in an embedded frame where supported</small></div><div class="desk-app-tile"><span>♧</span><strong>Community</strong><small>Existing live chat and friends</small></div></div><p style="font-size:11px">VPN status is informational only. A website cannot turn on a device-wide VPN; use a trusted VPN app on the device for that.</p></div></div></div>
     <div class="desk-start-menu" id="desk-start-menu" hidden><div class="desk-start-heading"><strong>Applications</strong><small>VEYΛORA DESKTOP</small></div><div class="desk-start-grid"><button data-open-app="arcade"><span>▦</span><small>Arcade</small></button><button data-open-app="navigator"><span>◎</span><small>Navigator</small></button><button data-open-app="friends"><span>♧</span><small>Friends</small></button><button data-open-app="community"><span>▤</span><small>Community</small></button><button data-open-app="settings"><span>⚙</span><small>Settings</small></button><button data-open-app="about"><span>V</span><small>About</small></button></div></div>
@@ -55,11 +55,11 @@
     if(e.target.closest("[data-maximize]")){const w=e.target.closest("[data-app-window]");w.classList.toggle("maximized");focus(w);return;}
     if(e.target.closest("#desk-start-button")){$("#desk-start-menu").hidden=!$("#desk-start-menu").hidden;return;}
     if(e.target.closest("#desk-about-button")){openWindow("about");return;}
-    if(e.target.closest("[data-browser-home]")){ $("#desk-browser-frame").hidden=true;$("#desk-browser-frame").src="about:blank";$("#desk-browser-home").hidden=false;$("#desk-address").value="";return;}
+    if(e.target.closest("[data-browser-home]")){ $("#desk-address").value="";$("#desk-browser-frame").contentWindow.postMessage({type:"veyaora-navigate",url:"https://www.google.com"},location.origin);return;}
     if(e.target.closest("[data-browser-go]"))navigate();
     if(e.target.closest("[data-browser-external]"))openExternal();
     const quick=e.target.closest("[data-quick-url]");if(quick){$("#desk-address").value=quick.dataset.quickUrl;navigate();}
-    if(e.target.closest("[data-browser-back]")){try{$("#desk-browser-frame").contentWindow.history.back()}catch(_){}}
+    if(e.target.closest("[data-browser-back]")){$("#desk-browser-frame").contentWindow.postMessage({type:"veyaora-back"},location.origin);}
   });
   function normalizeUrl(value){
     let v=(value||"").trim();if(!v)return "";
@@ -71,10 +71,12 @@
   }
   function navigate(){
     const url=normalizeUrl($("#desk-address").value);if(!url){$("#desk-address").focus();return;}
-    $("#desk-address").value=url;$("#desk-browser-home").hidden=true;$("#desk-browser-frame").hidden=false;$("#desk-browser-frame").src=url;
+    $("#desk-address").value=url;$("#desk-browser-home").hidden=true;$("#desk-browser-frame").hidden=false;
+    $("#desk-browser-frame").contentWindow.postMessage({type:"veyaora-navigate",url},location.origin);
   }
   function openExternal(){const url=normalizeUrl($("#desk-address").value);if(url)window.open(url,"_blank","noopener,noreferrer");}
   $("#desk-address").addEventListener("keydown",e=>{if(e.key==="Enter")navigate()});
+  window.addEventListener("message",e=>{if(e.origin===location.origin&&e.data&&e.data.type==="veyaora-address")$("#desk-address").value=e.data.url;});
   document.addEventListener("keydown",e=>{
     if(e.key==="Escape")$("#desk-start-menu").hidden=true;
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="l"&&desktop.classList.contains("active")){e.preventDefault();openWindow("navigator");$("#desk-address").focus();}
