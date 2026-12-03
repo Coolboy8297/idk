@@ -366,3 +366,16 @@ body.accent-violet{--accent:#c49aff;--accent-soft:#241a31}
 .application-card-copy>p:last-child{margin:6px 0 0;color:#98a6ad;font-size:11px;line-height:1.6}
 .application-card-button{position:relative;z-index:1;flex:0 0 auto;min-width:190px;text-decoration:none}
 @media(max-width:600px){.veyaora-application-card{align-items:flex-start;flex-wrap:wrap;gap:13px;margin-top:20px;padding:16px}.application-card-mark{flex-basis:42px;width:42px;height:42px;font-size:21px}.application-card-copy{flex-basis:calc(100% - 58px)}.application-card-copy h2{font-size:17px}.application-card-copy>p:last-child{font-size:10px}.application-card-button{width:100%;min-width:0;min-height:40px;justify-content:center}}
+
+
+/* VEYΛORA Navigator app — matches the original Arcade interface */
+.navigator-backdrop{z-index:8000;padding:clamp(10px,2vw,28px)}
+.navigator-window{display:flex;flex-direction:column;width:min(100%,1320px);height:min(92vh,900px);min-height:420px;padding:clamp(14px,2vw,24px);border:1px solid #344139;border-radius:8px;background:linear-gradient(145deg,#151d24,#0a1015);box-shadow:0 30px 100px #000b}
+.navigator-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:14px}
+.navigator-heading h2{margin:0;font-size:27px;letter-spacing:-1px}
+.navigator-toolbar{display:flex;gap:7px;margin-bottom:10px}
+.navigator-toolbar button{min-width:42px;padding:0 12px;border:1px solid #34414b;border-radius:4px;background:#0d1319;color:#dce5eb;cursor:pointer}
+.navigator-toolbar button:hover{border-color:var(--accent);color:var(--accent)}
+.navigator-toolbar input{flex:1;min-width:0;padding:10px 12px;border:1px solid #34414b;border-radius:4px;background:#080e14;color:var(--text);font-size:12px}
+.navigator-frame{width:100%;flex:1;min-height:0;border:1px solid #26313d;border-radius:4px;background:#080f18}
+@media(max-width:600px){.navigator-backdrop{padding:0}.navigator-window{width:100%;height:100dvh;min-height:0;padding:12px;border:0;border-radius:0}.navigator-heading h2{font-size:23px}.navigator-toolbar{gap:4px}.navigator-toolbar button{min-width:35px;padding:0 8px}.navigator-toolbar input{font-size:11px}}
