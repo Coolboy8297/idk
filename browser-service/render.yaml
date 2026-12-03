@@ -3,8 +3,8 @@ services:
     name: veyaora-browser
     runtime: docker
     plan: free
-    dockerContext: .
-    dockerfilePath: ./Dockerfile
+    dockerContext: ./browser-service
+    dockerfilePath: ./browser-service/Dockerfile
     healthCheckPath: /health
     envVars:
       - key: BROWSER_ACCESS_KEY
