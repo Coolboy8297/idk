@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: veyaora-browser
+    runtime: docker
+    plan: free
+    dockerContext: .
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: BROWSER_ACCESS_KEY
+        generateValue: true
+      - key: NODE_ENV
+        value: production
