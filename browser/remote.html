@@ -50,7 +50,7 @@ function connect(address,key){
    if(d.type==="address"&&window.parent!==window)window.parent.postMessage({type:"veyaora-address",url:d.url},location.origin);
   };
   socket.onerror=()=>say("Connection failed. Check the service and access key.");
-  socket.onclose=()=>{connected=false;setup.hidden=false;say("Disconnected. Check Render service status and reconnect.");};
+  socket.onclose=e=>{connected=false;setup.hidden=false;const reason=e.reason?(" — "+e.reason):"";say("Disconnected (code "+e.code+")"+reason+". Check Render logs.");};
  }catch(e){say(e.message)}
 }
 $("connectForm").addEventListener("submit",e=>{e.preventDefault();connect($("service").value,$("key").value)});
