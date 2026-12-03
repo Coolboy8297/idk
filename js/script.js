@@ -3,19 +3,13 @@
   "use strict";
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
-  const GAME_URL = "eaglercraft/index.html?v=26.2-restored-20261020";
+  const GAME_URL = "eaglercraft/x1d8r4p6.html?v=26.2";
   const EXTRA_VERSIONS = [
-    {
-      version: "Eagler26",
-      file: "Eagler26.html",
-      title: "Eagler26",
-      url: "https://media.githubusercontent.com/media/Coolboy8297/idk/main/eaglercraft/Eagler26.html"
-    },
-    { version: "1.8.8", file: "1.8.8.html" },
-    { version: "1.5.2", file: "1.5.2.html" },
-    { version: "Beta 1.7.3", file: "b1.7.3.html" },
-    { version: "Beta 1.3", file: "b1.3.html" },
-    { version: "Indev", file: "indev.html" }
+    { version: "1.8.8", file: "b8t1f6j3.html", title: "Minecraft 1.8.8" },
+    { version: "1.5.2", file: "z5w2c9h4.html", title: "Minecraft 1.5.2" },
+    { version: "Beta 1.7.3", file: "n6c3w9y1.html", title: "Minecraft Beta 1.7.3" },
+    { version: "Beta 1.3", file: "r4p7k2v8.html", title: "Minecraft Beta 1.3" },
+    { version: "Indev", file: "h9j2m5q7.html", title: "Minecraft Indev" }
   ];
   const ALLOWED_PLAYERS = ["colton", "ethan", "john", "noah"];
   const getRequiredLoginKey = () => "letmein";
@@ -421,13 +415,13 @@
     const key = button.dataset.launch;
     const routes = {
       eaglercraft: {url:GAME_URL,title:"Eaglercraft 26.2",kind:"local"},
-      neon: {url:"neon-runner/Neon-Runner.html",title:"Neon Run",kind:"local"},
-      yippie: {url:"games/new-game/Game.html",title:"Yippie",kind:"local"},
-      "last-signal": {url:"the-last-signal/dist/index.html",title:"The Last Signal",kind:"local"},
-      "project-echo": {url:"project%20echo/index.html",title:"PROJECT: ECHO",kind:"local"},
+      neon: {url:"neon-runner/p8h4z7m2.html",title:"Neon Runner",kind:"local"},
+      yippie: {url:"games/new-game/c3y6t1w8.html",title:"Yippie",kind:"local"},
+      "last-signal": {url:"the-last-signal/dist/y7b1n5q9.html",title:"The Last Signal",kind:"local"},
+      "project-echo": {url:"project%20echo/w2r7j4k8.html",title:"PROJECT: ECHO",kind:"local"},
       android: {url:"https://github.com/Z3BOS/afterburner",title:"Android Lab",kind:"external"},
-      xbox: {url:"/idk/xbox360/",title:"VEYΛORA Xbox Lab",kind:"local"},
-      ssf2: {url:"ssf2-player.html?v=1",title:"Super Smash Flash 2 · Ruffle",kind:"local"}
+      xbox: {url:"/idk/xbox360/g5w9c4v7.html",title:"VEYΛORA Xbox Lab",kind:"local"},
+      ssf2: {url:"t4x8p2h6.html?v=1",title:"Super Smash Flash 2 · Ruffle",kind:"local"}
     };
     const route = routes[key];
     if (route) launchGame(route.url,route.title,route.kind);
