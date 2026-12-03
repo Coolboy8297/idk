@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VEYΛORA Remote View</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080f18;color:#eaf5ff;font:13px system-ui,sans-serif}
+#setup{position:absolute;inset:0;z-index:2;display:grid;place-items:center;padding:18px;background:linear-gradient(145deg,#0b1726,#101d2d)}
+.panel{width:min(440px,100%);padding:22px;border:1px solid #29445c;border-radius:14px;background:#111f30;box-shadow:0 20px 60px #0008}
+h2{margin:0 0 8px;font-size:20px}p{color:#9eb4c8;line-height:1.5}label{display:block;margin:14px 0 6px;color:#b9ccdc;font-size:12px}
+input{width:100%;padding:11px;border:1px solid #35516b;border-radius:8px;background:#091522;color:#fff;font:inherit}
+button{padding:10px 14px;border:1px solid #31516a;border-radius:8px;background:#17334a;color:#eaf7ff;font:inherit;cursor:pointer}
+button.primary{background:#087eb4;border-color:#159bd5}#connect{width:100%;margin-top:16px}
+#status{min-height:20px;margin-top:12px;color:#8edcff;font-size:12px}
+#stage{width:100%;height:100%;display:grid;place-items:center;background:#05090e}
+#screen{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;outline:none;touch-action:none}
+#hint{position:absolute;bottom:8px;left:10px;padding:5px 8px;border-radius:6px;background:#07111dcc;color:#9eb4c8;font-size:10px;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="setup"><form class="panel" id="connectForm">
+<div style="color:#75d9ff;font:700 10px monospace;letter-spacing:2px">VEYΛORA / NAVIGATOR</div>
+<h2>Connect remote browser</h2>
+<p>Enter the Render service address and its private access key. The key stays in this browser tab and is not saved to the website.</p>
+<label for="service">Browser service</label>
+<input id="service" value="wss://veyaora-browser.onrender.com" spellcheck="false" autocomplete="url" required>
+<label for="key">Private access key</label>
+<input id="key" type="password" autocomplete="off" required>
+<button class="primary" id="connect" type="submit">Connect</button>
+<div id="status" role="status">Not connected.</div>
+</form></div>
+<div id="stage"><img id="screen" alt="Remote browser screen" tabindex="0"><div id="hint">Click the page to use it · keyboard input works after clicking</div></div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), image=$("screen"), setup=$("setup"), status=$("status");
+let socket=null, connected=false;
+function say(text){status.textContent=text}
+function send(data){if(socket&&socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify(data))}
+function connect(address,key){
+ try{
+  const base=address.trim().replace(/^https:/i,"wss:").replace(/^http:/i,"ws:").replace(/\/$/,"");
+  const u=new URL(base);if(!["ws:","wss:"].includes(u.protocol))throw new Error("Use a ws:// or wss:// address.");
+  u.searchParams.set("key",key);
+  say("Connecting…");socket=new WebSocket(u.href);
+  socket.onopen=()=>{connected=true;say("Connected. Enter a website address above.");setup.hidden=true;};
+  socket.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch{return}
+   if(d.type==="frame")image.src="data:image/jpeg;base64,"+d.image;
+   if(d.type==="status")say(d.message);
+   if(d.type==="address"&&window.parent!==window)window.parent.postMessage({type:"veyaora-address",url:d.url},location.origin);
+  };
+  socket.onerror=()=>say("Connection failed. Check the service and access key.");
+  socket.onclose=()=>{connected=false;setup.hidden=false;say("Disconnected. Check Render service status and reconnect.");};
+ }catch(e){say(e.message)}
+}
+$("connectForm").addEventListener("submit",e=>{e.preventDefault();connect($("service").value,$("key").value)});
+image.addEventListener("pointerdown",e=>{
+ image.focus();const r=image.getBoundingClientRect();
+ send({type:"click",x:(e.clientX-r.left)*1280/r.width,y:(e.clientY-r.top)*800/r.height});
+});
+image.addEventListener("wheel",e=>{e.preventDefault();send({type:"scroll",delta:e.deltaY)},{passive:false});
+image.addEventListener("keydown",e=>{
+ if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){send({type:"type",text:e.key});e.preventDefault();return}
+ const allowed=["Enter","Backspace","Tab","Escape","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," "];
+ if(allowed.includes(e.key)){send({type:"key",key:e.key});e.preventDefault()}
+});
+window.addEventListener("message",e=>{
+ if(e.origin!==location.origin||!e.data||typeof e.data!=="object")return;
+ if(e.data.type==="veyaora-navigate")send({type:"navigate",url:e.data.url});
+ if(e.data.type==="veyaora-back")send({type:"back"});
+ if(e.data.type==="veyaora-forward")send({type:"forward"});
+ if(e.data.type==="veyaora-reload")send({type:"reload"});
+});
+window.addEventListener("beforeunload",()=>{if(socket)socket.close()});
+})();
+</script>
+</body>
+</html>
