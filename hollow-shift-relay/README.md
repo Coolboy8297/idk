@@ -1,22 +1,19 @@
 # Hollow Shift – Render Relay
 
-WebSocket relay for Hollow Shift multiplayer on Render.
+**Live server:** `https://hollow-shift.onrender.com`  
+**WebSocket URL for the game:** `wss://hollow-shift.onrender.com`
 
-## Deploy on Render
+## Deploy settings
 
-1. New → **Web Service**
-2. Connect repo **Coolboy8297/idk**
-3. Settings:
-   - **Root Directory**: `hollow-shift-relay`
-   - **Runtime**: Node
-   - **Build Command**: `npm install`
-   - **Start Command**: `npm start`
-   - **Instance Type**: Free
-4. Create Web Service
+- Root Directory: `hollow-shift-relay`
+- Build: `npm install`
+- Start: `npm start`
+- No env vars required
 
-After deploy you get: `https://YOUR-NAME.onrender.com`
+## Rooms
 
-In the game use: `wss://YOUR-NAME.onrender.com`
+Players pick a room name in the game (lobby1, lobby2, friends, …).  
+Host and join must use the **same room name** to meet.
 
 ## Local test
 
@@ -26,6 +23,6 @@ npm install
 npm start
 ```
 
-Connect game to `ws://127.0.0.1:10000`
+Game URL: `ws://127.0.0.1:10000`
 
 Free Render services sleep after ~15 min idle; first reconnect can take 30–60s.
