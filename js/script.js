@@ -419,7 +419,7 @@
       yippie: {url:"games/new-game/c3y6t1w8.html",title:"Yippie",kind:"local"},
       "last-signal": {url:"the-last-signal/dist/y7b1n5q9.html",title:"The Last Signal",kind:"local"},
       "project-echo": {url:"project%20echo/w2r7j4k8.html",title:"PROJECT: ECHO",kind:"local"},
-      "hollow-shift": {url:"games/hollow-shift/index.html",title:"Hollow Shift",kind:"local"},
+      "hollow-shift": {url:"games/hollow-shift/hollow_shift.html",title:"Hollow Shift",kind:"local"},
       android: {url:"https://github.com/Z3BOS/afterburner",title:"Android Lab",kind:"external"},
       xbox: {url:"/idk/xbox360/g5w9c4v7.html",title:"VEYΛORA Xbox Lab",kind:"local"},
       ssf2: {url:"t4x8p2h6.html?v=1",title:"Super Smash Flash 2 · Ruffle",kind:"local"}
