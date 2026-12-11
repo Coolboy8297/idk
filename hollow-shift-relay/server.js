@@ -1,6 +1,5 @@
 // Hollow Shift WebSocket Relay
-// Deploy this to Render as a Web Service.
-// Players connect with: wss://your-app.onrender.com
+// Live: wss://hollow-shift.onrender.com
 
 const http = require("http");
 const { WebSocketServer } = require("ws");
@@ -14,7 +13,6 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server });
 
-// roomId -> { hostId, players: Map(id -> {ws, name, rolePref}) }
 const rooms = new Map();
 let nextId = 1;
 
@@ -33,9 +31,16 @@ function broadcast(room, type, data = {}, exceptId = null) {
 function playerList(room) {
   const list = {};
   for (const [id, p] of room.players) {
-    list[id] = { name: p.name, role_pref: p.rolePref, ready: p.ready };
+    list[id] = { name: p.name, role_pref: p.rolePref, ready: !!p.ready };
   }
   return list;
+}
+
+function ensureRoom(roomId, creatorId) {
+  if (!rooms.has(roomId)) {
+    rooms.set(roomId, { hostId: creatorId, players: new Map() });
+  }
+  return rooms.get(roomId);
 }
 
 wss.on("connection", (ws) => {
@@ -46,7 +51,6 @@ wss.on("connection", (ws) => {
   let ready = false;
 
   console.log(`[+] peer ${id} connected`);
-
   send(ws, "welcome", { id });
 
   ws.on("message", (raw) => {
@@ -59,44 +63,31 @@ wss.on("connection", (ws) => {
 
     const type = msg.type;
 
-    // ---- Lobby / room management ----
-    if (type === "host") {
-      roomId = msg.room || "default";
+    if (type === "host" || type === "join") {
+      roomId = String(msg.room || "default");
       name = msg.name || name;
       rolePref = msg.role_pref || "survivor";
 
-      if (!rooms.has(roomId)) {
-        rooms.set(roomId, { hostId: id, players: new Map() });
-      }
-      const room = rooms.get(roomId);
-      room.players.set(id, { ws, name, rolePref, ready: false });
-      if (!room.hostId) room.hostId = id;
-
-      console.log(`[host] ${id} opened room "${roomId}"`);
-      send(ws, "joined", { room: roomId, is_host: true, players: playerList(room) });
-      broadcast(room, "players", { players: playerList(room) }, id);
-      return;
-    }
-
-    if (type === "join") {
-      roomId = msg.room || "default";
-      name = msg.name || name;
-      rolePref = msg.role_pref || "survivor";
-
-      if (!rooms.has(roomId)) {
-        send(ws, "error", { message: "Room does not exist. Host a game first." });
-        return;
-      }
-      const room = rooms.get(roomId);
+      const room = ensureRoom(roomId, id);
       if (room.players.size >= 5) {
-        send(ws, "error", { message: "Room is full." });
+        send(ws, "error", { message: "Room is full (max 5)." });
         return;
       }
-      room.players.set(id, { ws, name, rolePref, ready: false });
 
-      console.log(`[join] ${id} joined room "${roomId}"`);
-      send(ws, "joined", { room: roomId, is_host: false, players: playerList(room) });
-      broadcast(room, "players", { players: playerList(room) });
+      if (!room.players.has(room.hostId)) {
+        room.hostId = id;
+      }
+
+      room.players.set(id, { ws, name, rolePref, ready: false });
+      const amHost = room.hostId === id;
+
+      console.log(`[${type}] ${id} in room "${roomId}" host=${room.hostId}`);
+      send(ws, "joined", {
+        room: roomId,
+        is_host: amHost,
+        players: playerList(room),
+      });
+      broadcast(room, "players", { players: playerList(room) }, id);
       return;
     }
 
@@ -134,9 +125,10 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // Assign roles
       const ids = [...room.players.keys()];
-      const killerCandidates = ids.filter((pid) => room.players.get(pid).rolePref === "killer");
+      const killerCandidates = ids.filter(
+        (pid) => room.players.get(pid).rolePref === "killer"
+      );
       const killerPeer = killerCandidates.length > 0 ? killerCandidates[0] : ids[0];
       const survivorPeers = [];
       for (const pid of ids) {
@@ -152,23 +144,19 @@ wss.on("connection", (ws) => {
         if (pid !== 0) assigned[pid] = "survivor";
       }
 
-      const payload = {
+      console.log(`[start] room "${roomId}" seed=${mapSeed} killer=${killerPeer}`);
+      broadcast(room, "match_start", {
         map_seed: mapSeed,
         assigned,
         killer_peer: killerPeer,
         survivor_peers: survivorPeers,
-      };
-
-      console.log(`[start] room "${roomId}" seed=${mapSeed} killer=${killerPeer}`);
-      broadcast(room, "match_start", payload);
+      });
       return;
     }
 
-    // ---- In-match relay (input / state) ----
     if (type === "input" || type === "state" || type === "rpc") {
       if (!roomId || !rooms.has(roomId)) return;
       const room = rooms.get(roomId);
-      // Forward to everyone else in the room
       broadcast(room, type, { from: id, ...msg }, id);
       return;
     }
@@ -184,12 +172,16 @@ wss.on("connection", (ws) => {
         console.log(`[room] "${roomId}" closed`);
       } else {
         if (room.hostId === id) {
-          // Pass host to next player
           room.hostId = room.players.keys().next().value;
+          console.log(`[host] passed to ${room.hostId}`);
         }
         broadcast(room, "players", { players: playerList(room) });
       }
     }
+  });
+
+  ws.on("error", (err) => {
+    console.log(`[err] peer ${id}`, err.message);
   });
 });
 
