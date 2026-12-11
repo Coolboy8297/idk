@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>VEYΛORA Navigator</title>
+<style>
+:root{color-scheme:dark;font-family:Manrope,system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#080f18;color:#e7eef2}
+body{display:flex;flex-direction:column}
+#notice{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;padding:5px 9px;border-bottom:1px solid #29363f;background:#101820;color:#9cabb3;font:10px system-ui,sans-serif}
+#notice strong{color:#b8d4c3;font-weight:600}
+#open-tab{flex:0 0 auto;padding:5px 9px;border:1px solid #3a5145;border-radius:4px;background:#17251d;color:#c7e5d0;font:10px system-ui,sans-serif;cursor:pointer}
+#open-tab:hover{border-color:#b8ff61;color:#b8ff61}
+#stage{position:relative;flex:1;min-height:0;background:#080f18}
+#page{display:block;width:100%;height:100%;border:0;background:#fff}
+#empty{position:absolute;inset:0;display:grid;place-content:center;gap:8px;padding:24px;text-align:center;color:#8d9da6;pointer-events:none}
+#empty[hidden]{display:none}
+#empty strong{color:#dbe5e9;font-size:14px}
+#empty span{font-size:11px}
+</style>
+</head>
+<body>
+<div id="notice">
+  <span><strong>LOCAL BROWSER</strong> · Pages render on this device using its own CPU and memory.</span>
+  <button id="open-tab" type="button">OPEN IN NEW TAB ↗</button>
+</div>
+<div id="stage">
+  <iframe id="page" title="Web page" allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  <div id="empty">
+    <strong>Welcome to VEYΛORA Navigator</strong>
+    <span>Enter a website address above to browse.</span>
+  </div>
+</div>
+<script>
+(()=> {
+  "use strict";
+  const page=document.getElementById("page");
+  const empty=document.getElementById("empty");
+  const openTab=document.getElementById("open-tab");
+  let currentUrl="";
+  const historyStack=[];
+  let historyIndex=-1;
+
+  function validUrl(value){
+    try{
+      const url=new URL(String(value||""));
+      return ["http:","https:"].includes(url.protocol)?url.href:"";
+    }catch(_){return "";}
+  }
+  function reportAddress(url){
+    if(window.parent!==window){
+      window.parent.postMessage({type:"veyaora-address",url},location.origin);
+    }
+  }
+  function navigate(raw,addHistory=true){
+    const url=validUrl(raw);
+    if(!url)return;
+    currentUrl=url;
+    if(addHistory){
+      historyStack.splice(historyIndex+1);
+      historyStack.push(url);
+      historyIndex=historyStack.length-1;
+    }
+    empty.hidden=true;
+    page.src=url;
+    reportAddress(url);
+  }
+  function goBack(){
+    if(historyIndex>0){
+      historyIndex--;
+      navigate(historyStack[historyIndex],false);
+      return;
+    }
+    try{page.contentWindow.history.back();}catch(_){}
+  }
+
+  openTab.addEventListener("click",()=>{
+    if(!currentUrl)return;
+    window.open(currentUrl,"_blank","noopener,noreferrer");
+  });
+  page.addEventListener("load",()=>{
+    if(currentUrl)empty.hidden=true;
+  });
+  window.addEventListener("message",event=>{
+    if(event.origin!==location.origin||!event.data||typeof event.data!=="object")return;
+    const data=event.data;
+    if(data.type==="veyaora-navigate")navigate(data.url);
+    if(data.type==="veyaora-back")goBack();
+    if(data.type==="veyaora-forward"&&historyIndex<historyStack.length-1){
+      historyIndex++;
+      navigate(historyStack[historyIndex],false);
+    }
+    if(data.type==="veyaora-reload"&&currentUrl)page.src=currentUrl;
+  });
+})();
+</script>
+</body>
+</html>

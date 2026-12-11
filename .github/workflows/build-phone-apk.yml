@@ -1,0 +1,57 @@
+name: Build VEYΛORA Phone APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'phone-app/**'
+      - '.github/workflows/build-phone-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build VEYΛORA Phone APK
+        run: gradle --no-daemon --stacktrace -p phone-app :app:assembleDebug
+
+      - name: Verify APK is installable and contains launcher icon
+        shell: bash
+        run: |
+          APK="phone-app/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/apk-badging.txt
+          grep -q "application-label:'VEYΛORA Phone'" /tmp/apk-badging.txt
+          grep -q "application-icon" /tmp/apk-badging.txt
+          file "$APK"
+
+      - name: Upload installable phone APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VEYAORA-Phone-Android
+          path: phone-app/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
