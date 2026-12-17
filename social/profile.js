@@ -11,6 +11,7 @@ const username=(new URLSearchParams(location.search).get("u")||"").toLowerCase()
 let currentProfile=null;
 let signedInUser=null;
 const media=(bucket,path)=>sb.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+function setBanner(el,raw,theme){let image="";try{if(raw){const u=new URL(raw);if(u.protocol==="https:"||u.protocol==="http:")image='url("'+u.href+'") center/cover';}}catch{}el.style.background=image||"linear-gradient(120deg,"+(theme||"#4545aa")+",#ff79c8)";}
 function updateGuestbookAccess(){
  const form=$("#guest-form"),note=$("#guest-auth-note");
  form.hidden=!signedInUser;
@@ -25,7 +26,7 @@ async function load(){
  $("#name").textContent=p.display_name||p.username;
  $("#bio").textContent=p.bio||"";
  $("#meet").textContent=p.meet||"";
- $("#banner").style.background=p.background_url?'url("'+p.background_url.replace(/["\\\\\\n\\r]/g,"")+'") center/cover':'linear-gradient(120deg,'+(p.theme||"#4545aa")+',#ff79c8)';
+ setBanner($("#banner"),p.background_url,p.theme);
  if(p.avatar_path){
   const img=document.createElement("img");
   img.src=media("social-avatars",p.avatar_path);
