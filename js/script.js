@@ -51,6 +51,8 @@
   const announcementDialog = $("#december-overhaul-dialog");
   const communityDialog = $("#community-dialog");
   const profileMenu = $("#profile-menu");
+  const supabase = window.veyaoraSupabase || null;
+  let arcadeAuthUser = null;
   let communityDb = null;
   let communityUser = null;
   let communityPresenceRef = null;
@@ -143,53 +145,158 @@
   });
   $("#submit-account-request").addEventListener("click", async () => {
     const name = $("#request-name").value.trim();
+    const requestedUsername = $("#request-username").value.trim().toLowerCase();
     const invitedBy = $("#request-inviter").value.trim();
     const email = $("#request-email").value.trim().toLowerCase();
-    if (name.length < 2 || name.length > 30 || invitedBy.length < 2 || invitedBy.length > 30 ||
+    if (name.length < 2 || name.length > 30 ||
+        !/^[a-z0-9_]{3,20}$/.test(requestedUsername) ||
+        invitedBy.length < 2 || invitedBy.length > 30 ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) {
-      requestStatus.textContent = "PLEASE CHECK YOUR NAME, INVITER, AND EMAIL.";
+      requestStatus.textContent = "CHECK YOUR NAME, USERNAME, INVITER, AND EMAIL. USERNAMES MUST BE 3–20 LETTERS, NUMBERS, OR UNDERSCORES.";
+      return;
+    }
+    if (!supabase) {
+      requestStatus.textContent = "SUPABASE IS NOT CONFIGURED YET. PLEASE TRY AGAIN LATER.";
       return;
     }
     const submit = $("#submit-account-request");
     submit.disabled = true;
     requestStatus.textContent = "SENDING REQUEST...";
     try {
-      if (!communityReady) throw new Error("Community service is not ready.");
-      await communityReady;
-      if (!communityDb || !communityUser) throw new Error("Community service is unavailable.");
-      await communityDb.ref("accountRequests").push().set({
-        name,
-        invitedBy,
-        email,
-        status: "pending",
-        createdAt: firebase.database.ServerValue.TIMESTAMP
+      const { error } = await supabase.from("arcade_account_requests").insert({
+        name, requested_username: requestedUsername, invited_by: invitedBy, email
       });
+      if (error) throw error;
       requestStatus.textContent = "REQUEST RECEIVED. THE SITE OWNER WILL REVIEW IT.";
       $("#request-name").value = "";
+      $("#request-username").value = "";
       $("#request-inviter").value = "";
       $("#request-email").value = "";
-    } catch (_) {
-      requestStatus.textContent = "COULDN’T SEND THE REQUEST. PLEASE TRY AGAIN LATER.";
+    } catch (error) {
+      requestStatus.textContent = error?.code === "23505"
+        ? "THAT USERNAME HAS ALREADY BEEN REQUESTED. TRY ANOTHER."
+        : "COULDN’T SEND THE REQUEST. PLEASE TRY AGAIN LATER.";
     } finally {
       submit.disabled = false;
     }
   });
 
-  loginForm.addEventListener("submit", event => {
-    event.preventDefault();
-    const submitted = loginName.value.trim();
-    const player = ALLOWED_PLAYERS.find(name => name.toLowerCase() === submitted.toLowerCase());
-    if (!player || loginPassword.value !== getRequiredLoginKey()) {
-      loginError.textContent = "Access denied. Check the player name and password.";
-      loginPassword.value = "";
-      loginPassword.focus();
+  async function checkArcadeAdmin() {
+    const button = $("#open-account-inbox");
+    if (!button || !supabase || !arcadeAuthUser) return;
+    try {
+      const { data, error } = await supabase.rpc("is_arcade_admin");
+      button.hidden = Boolean(error || data !== true);
+    } catch (_) {
+      button.hidden = true;
+    }
+  }
+
+  async function loadAccountRequests() {
+    const host = $("#account-request-list");
+    const status = $("#account-inbox-status");
+    if (!host || !supabase) return;
+    host.replaceChildren();
+    status.textContent = "LOADING…";
+    const { data, error } = await supabase.from("arcade_account_requests")
+      .select("id,name,requested_username,invited_by,email,created_at,status")
+      .eq("status", "pending").order("created_at", { ascending: true });
+    if (error) {
+      status.textContent = "COULDN’T LOAD REQUESTS. CHECK ADMIN ACCESS AND DATABASE SETUP.";
       return;
     }
-    activePlayer = player;
-    deviceKicked = false;
-    sessionStorage.setItem("veyaoraArcadeLoggedIn", player);
-    showHome();
-    updateCommunityPresence();
+    if (!data?.length) {
+      host.textContent = "No pending account requests.";
+      status.textContent = "";
+      return;
+    }
+    data.forEach(request => {
+      const card = document.createElement("article");
+      card.className = "friend-entry";
+      const details = document.createElement("div");
+      details.style.flex = "1";
+      const title = document.createElement("strong");
+      title.textContent = request.name + "  ·  @" + request.requested_username;
+      const meta = document.createElement("small");
+      meta.textContent = request.email + " · Invited by " + request.invited_by;
+      const date = document.createElement("small");
+      date.textContent = new Date(request.created_at).toLocaleString();
+      details.append(title, meta, date);
+      const actions = document.createElement("div");
+      actions.className = "friend-actions";
+      ["approved", "rejected"].forEach(decision => {
+        const button = document.createElement("button");
+        button.className = "person-action";
+        button.textContent = decision.toUpperCase();
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          const { error: updateError } = await supabase.from("arcade_account_requests")
+            .update({ status: decision, reviewed_by: arcadeAuthUser.id, reviewed_at: new Date().toISOString() })
+            .eq("id", request.id).eq("status", "pending");
+          if (updateError) {
+            status.textContent = "COULDN’T UPDATE THIS REQUEST: " + updateError.message;
+            button.disabled = false;
+            return;
+          }
+          status.textContent = decision === "approved"
+            ? "APPROVED. CREATE THE AUTH USER IN SUPABASE AUTH → USERS USING THE REQUESTED USERNAME."
+            : "REQUEST REJECTED.";
+          await loadAccountRequests();
+        });
+        actions.append(button);
+      });
+      card.append(details, actions);
+      host.append(card);
+    });
+    status.textContent = "APPROVAL MARKS THE REQUEST. THE AUTH USER STILL NEEDS TO BE PROVISIONED IN SUPABASE.";
+  }
+
+  $("#open-account-inbox")?.addEventListener("click", async () => {
+    profileMenu.hidden = true;
+    openDialog($("#account-inbox-dialog"));
+    await loadAccountRequests();
+  });
+
+  loginForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const submitted = loginName.value.trim().toLowerCase();
+    const password = loginPassword.value;
+    if (!/^[a-z0-9_]{3,20}$/.test(submitted) || !password) {
+      loginError.textContent = "ENTER A VALID USERNAME AND PASSWORD.";
+      return;
+    }
+    if (!supabase) {
+      loginError.textContent = "SUPABASE IS NOT CONFIGURED. CHECK THE WEBSITE SETUP.";
+      return;
+    }
+    const submit = loginForm.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+    loginError.textContent = "SIGNING IN…";
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: submitted + "@arcade.veyaora.app",
+        password
+      });
+      if (error) throw error;
+      const metadataName = String(data.user?.user_metadata?.username || submitted).toLowerCase();
+      if (metadataName !== submitted) {
+        await supabase.auth.signOut();
+        throw new Error("That account's username metadata does not match the login name.");
+      }
+      arcadeAuthUser = data.user;
+      activePlayer = metadataName.charAt(0).toUpperCase() + metadataName.slice(1);
+      deviceKicked = false;
+      loginPassword.value = "";
+      await checkArcadeAdmin();
+      showHome();
+      updateCommunityPresence();
+    } catch (error) {
+      loginError.textContent = error?.message || "SIGN IN FAILED. CHECK YOUR USERNAME AND PASSWORD.";
+      loginPassword.value = "";
+      loginPassword.focus();
+    } finally {
+      if (submit) submit.disabled = false;
+    }
   });
 
   function applyProfileToUI() {
@@ -797,8 +904,10 @@
       if (!request || request.targetUid !== uid || !requestId || requestId === lastRequestId) return;
       lastRequestId = requestId;
       deviceKicked = true;
-      sessionStorage.removeItem("veyaoraArcadeLoggedIn");
       if (communityPresenceRef) communityPresenceRef.remove().catch(() => {});
+      if (supabase) supabase.auth.signOut().catch(() => {});
+      arcadeAuthUser = null;
+      $("#open-account-inbox").hidden = true;
       showLogin();
       loginError.textContent = "THIS DEVICE WAS LOGGED OUT BY THE ACCOUNT OWNER.";
     }, () => {});
@@ -1727,13 +1836,15 @@
   });
   $("#community-group-end").addEventListener("click",()=>cleanupGroupCall(activeGroupCall?.role==="host"));
 
-  function signOut() {
+  async function signOut() {
     closeOverlays();
-    sessionStorage.removeItem("veyaoraArcadeLoggedIn");
+    if (supabase) await supabase.auth.signOut();
+    arcadeAuthUser = null;
+    $("#open-account-inbox").hidden = true;
     gameScreen.hidden = true;
     home.hidden = true;
     showLogin();
-    setPlayerSelection(activePlayer);
+    setPlayerSelection(ALLOWED_PLAYERS.some(name => name.toLowerCase() === activePlayer.toLowerCase()) ? activePlayer : "Colton");
   }
 
   function selectSettingsTab(tab) {
@@ -1901,13 +2012,32 @@
   refreshProfilePicker();
   setPlayerSelection("Colton");
   setupLiveVisitors();
-  const storedPlayer = sessionStorage.getItem("veyaoraArcadeLoggedIn");
-  const restoredPlayer = ALLOWED_PLAYERS.find(name => name.toLowerCase() === String(storedPlayer || "").toLowerCase());
-  if (restoredPlayer) {
-    activePlayer = restoredPlayer;
-    showHome();
-  } else {
-    sessionStorage.removeItem("veyaoraArcadeLoggedIn");
+  if (!supabase) {
     showLogin();
+    loginError.textContent = "SUPABASE CONFIGURATION DID NOT LOAD. CHECK THE ARCADE SETUP.";
+  } else {
+    supabase.auth.getSession().then(async ({ data, error }) => {
+      if (error || !data?.session?.user) {
+        arcadeAuthUser = null;
+        showLogin();
+        return;
+      }
+      arcadeAuthUser = data.session.user;
+      const username = String(arcadeAuthUser.user_metadata?.username || "").toLowerCase();
+      if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+        await supabase.auth.signOut();
+        arcadeAuthUser = null;
+        showLogin();
+        loginError.textContent = "THIS ACCOUNT IS MISSING ITS ARCADE USERNAME. CONTACT THE SITE OWNER.";
+        return;
+      }
+      activePlayer = username.charAt(0).toUpperCase() + username.slice(1);
+      await checkArcadeAdmin();
+      showHome();
+      updateCommunityPresence();
+    }).catch(() => {
+      showLogin();
+      loginError.textContent = "COULDN’T RESTORE YOUR SUPABASE SESSION. PLEASE SIGN IN AGAIN.";
+    });
   }
 })();
