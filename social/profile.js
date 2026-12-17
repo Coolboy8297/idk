@@ -1,0 +1,15 @@
+(() => {
+"use strict";const $=s=>document.querySelector(s),cfg=window.VEYAORA_FIREBASE_CONFIG;if(!cfg||!window.firebase){$("#name").textContent="Profile unavailable";return;}
+const app=firebase.apps.find(a=>a.name==="VEYΛORA_SOCIAL")||firebase.initializeApp(cfg,"VEYΛORA_SOCIAL"),db=app.database(),auth=app.auth();
+const username=(new URLSearchParams(location.search).get("u")||"").toLowerCase().replace(/[^a-z0-9_]/g,"");if(!username){$("#name").textContent="No profile specified";return;}
+db.ref("social/usernames/"+username).once("value").then(async s=>{
+ const uid=s.val();if(!uid)throw new Error("Profile not found.");const snap=await db.ref("social/profiles/"+uid).once("value"),p=snap.val();if(!p)throw new Error("Profile not found.");
+ document.title=(p.displayName||p.username)+" — VEYΛORA Social";$("#name").textContent=p.displayName||p.username;$("#bio").textContent=p.bio||"";$("#meet").textContent=p.meet||"";
+ $("#banner").style.background=p.backgroundUrl?'url("'+p.backgroundUrl+'") center/cover':'linear-gradient(120deg,'+(p.theme||"#4545aa")+',#ff79c8)';
+ if(p.avatarUrl){const img=document.createElement("img");img.src=p.avatarUrl;img.alt="Profile photo";$("#avatar").replaceChildren(img);}else $("#avatar").textContent=(p.displayName||p.username||"?")[0].toUpperCase();
+ const tracks=await db.ref("social/tracks/"+uid).orderByChild("createdAt").once("value"),host=$("#tracks");host.replaceChildren();
+ if(tracks.exists())tracks.forEach(c=>{const t=c.val(),box=document.createElement("div");box.className="track";const title=document.createElement("strong");title.textContent=t.title||"Untitled";const audio=document.createElement("audio");audio.controls=true;audio.preload="none";audio.src=t.url;box.append(title,audio);host.append(box);});else host.textContent="No music uploaded yet.";
+ const guestRef=db.ref("social/guestbooks/"+uid).limitToLast(30);guestRef.on("value",s=>{const list=$("#guestbook");list.replaceChildren();s.forEach(c=>{const m=c.val(),card=document.createElement("article");card.className="post";const head=document.createElement("div");head.className="post-head";const n=document.createElement("span");n.textContent=m.name;const time=document.createElement("time");time.textContent=m.createdAt?new Date(m.createdAt).toLocaleString():"";const body=document.createElement("p");body.textContent=m.message;head.append(n,time);card.append(head,body);list.prepend(card);});});
+ $("#guest-form").addEventListener("submit",async e=>{e.preventDefault();const user=auth.currentUser;if(!user){$("#guest-status").textContent="Log in to sign a guestbook.";return;}const name=$("#guest-name").value.trim().slice(0,24),message=$("#guest-message").value.trim().slice(0,300);try{await db.ref("social/guestbooks/"+uid).push().set({uid:user.uid,name:name,message:message,createdAt:firebase.database.ServerValue.TIMESTAMP});e.target.reset();$("#guest-status").textContent="Guestbook signed!";}catch(err){$("#guest-status").textContent="Could not sign guestbook: "+err.message;}});
+}).catch(err=>{$("#name").textContent=err.message||"Profile unavailable";});
+})();
