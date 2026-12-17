@@ -116,3 +116,7 @@ end $$;
 -- insert into public.arcade_admins(user_id)
 -- select id from auth.users where email = 'colton@arcade.veyaora.app'
 -- on conflict do nothing;
+
+
+-- Arcade usernames use internal Supabase Auth aliases; account requests do not need email addresses.
+alter table public.arcade_account_requests alter column email drop not null;
