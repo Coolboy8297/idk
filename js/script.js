@@ -12,7 +12,6 @@
     { version: "Indev", file: "h9j2m5q7.html", title: "Minecraft Indev" }
   ];
   const ALLOWED_PLAYERS = ["colton", "ethan", "john", "noah"];
-  const getRequiredLoginKey = () => "letmein";
   const AVATARS = ["V.", "⚡", "🎮", "👾", "🦊", "🚀", "🌙", "💠"];
   const store = {
     get(key, fallback) { try { const value = localStorage.getItem(key); return value === null ? fallback : JSON.parse(value); } catch (_) { return fallback; } },
