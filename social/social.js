@@ -12,11 +12,12 @@ function showTab(tab){$$("[data-auth-tab]").forEach(b=>b.classList.toggle("activ
 $$("[data-auth-tab]").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.authTab)));
 function showApp(on){$("#auth").hidden=on;$("#app").hidden=!on;$("#logout").hidden=!on;$("#post-form").hidden=!on;$("#post-auth-note").hidden=on;}
 function publicUrl(bucket,path){return sb.storage.from(bucket).getPublicUrl(path).data.publicUrl;}
+function setBanner(el,raw,theme){let image="";try{if(raw){const u=new URL(raw);if(u.protocol==="https:"||u.protocol==="http:")image='url("'+u.href+'") center/cover';}}catch{}el.style.background=image||"linear-gradient(120deg,"+(theme||"#303078")+",#ff79c8)";}
 function renderProfile(){
  const p=profile||{},name=p.display_name||p.username||"Your Name";
  $("#hello").textContent="Welcome, "+name+".";$("#display-name").value=p.display_name||name;$("#bio").value=p.bio||"";$("#meet").value=p.meet||"";$("#theme").value=p.theme||"#4545aa";$("#background-url").value=p.background_url||"";
  $("#preview-name").textContent=name;$("#preview-bio").textContent=p.bio||"Your bio will appear here. Make it yours.";
- $(".preview-banner").style.background=p.background_url?'url("'+p.background_url+'") center/cover':'linear-gradient(120deg,'+(p.theme||"#303078")+',#ff79c8)';
+ setBanner($(".preview-banner"),p.background_url,p.theme);
  $("#preview-avatar").textContent=(name[0]||"?").toUpperCase();
  if(p.avatar_path){const img=document.createElement("img");img.src=publicUrl("social-avatars",p.avatar_path);img.alt="Profile";$("#preview-avatar").replaceChildren(img);}
  $("#profile-link").href="./profile.html?u="+encodeURIComponent(p.username||"");
@@ -43,7 +44,7 @@ $("#profile-form").addEventListener("submit",async e=>{
  e.preventDefault();if(!user)return;let avatar_path=profile.avatar_path||"",file=$("#avatar-file").files[0];say("#profile-status","Saving profile...");
  try{
   if(file){if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>3*1024*1024)throw new Error("Use a JPG, PNG, or WebP image under 3 MB.");avatar_path=user.id+"/avatar-"+Date.now();const {error}=await sb.storage.from("social-avatars").upload(avatar_path,file,{contentType:file.type,upsert:true});if(error)throw error;}
-  const update={display_name:short($("#display-name").value,24),bio:short($("#bio").value,500),meet:short($("#meet").value,180),theme:$("#theme").value,background_url:short($("#background-url").value,500),avatar_path,updated_at:new Date().toISOString()};
+  let background_url=short($("#background-url").value,500);if(background_url){const parsed=new URL(background_url);if(parsed.protocol!=="https:"&&parsed.protocol!=="http:")throw new Error("Background images must use an HTTP or HTTPS URL.");background_url=parsed.href;}const update={display_name:short($("#display-name").value,24),bio:short($("#bio").value,500),meet:short($("#meet").value,180),theme:$("#theme").value,background_url,avatar_path,updated_at:new Date().toISOString()};
   const {data,error}=await sb.from("profiles").update(update).eq("id",user.id).select().single();if(error)throw error;profile=data;renderProfile();say("#profile-status","Profile saved and published.");
  }catch(err){say("#profile-status",err.message||"Could not save profile.");}
 });
