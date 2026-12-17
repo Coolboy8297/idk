@@ -50,11 +50,13 @@
         <p class="muted-copy">New accounts are reviewed before approval. If approved, we’ll use your email to help you set up a password.</p>
         <label for="request-name">YOUR NAME</label>
         <input id="request-name" class="dialog-input" type="text" maxlength="30" autocomplete="name" placeholder="Your name" required>
+        <label for="request-username">CHOOSE A USERNAME</label>
+        <input id="request-username" class="dialog-input" type="text" maxlength="20" autocomplete="username" placeholder="3–20 letters, numbers, or underscores" required>
         <label for="request-inviter">WHO GAVE YOU THE WEBSITE?</label>
         <input id="request-inviter" class="dialog-input" type="text" maxlength="30" placeholder="Their VEYΛORA username" required>
         <label for="request-email">EMAIL FOR ACCOUNT SETUP</label>
         <input id="request-email" class="dialog-input" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com" required>
-        <p class="field-help">Only share an email you can access. Never enter a password here. Your request is private and only the site owner can review it in Firebase.</p>
+        <p class="field-help">Only share an email you can access. Never enter a password here. Your request is private and only the site owner can review it in the Arcade inbox.</p>
         <button id="submit-account-request" class="button button-primary full-width" type="button">SEND REQUEST <span>↗</span></button>
         <p id="account-request-status" class="login-error" role="status" aria-live="polite"></p>
         <button id="back-to-login" class="account-request-link" type="button">← BACK TO SIGN IN</button>
@@ -279,7 +281,14 @@
     </section>
   </div>
 
-  <div id="profile-menu" class="profile-menu" hidden><button id="edit-profile" type="button">EDIT PROFILE <span>↗</span></button><button id="open-profile-settings" type="button">PROFILE SETTINGS <span>⚙</span></button><button id="profile-signout" type="button">SWITCH PLAYER <span>⇥</span></button></div>
+  <div id="account-inbox-dialog" class="dialog-backdrop" hidden><section class="dialog-panel" role="dialog" aria-modal="true" aria-labelledby="account-inbox-title">
+    <div class="dialog-head"><div><p class="eyebrow">ARCADE / ADMIN</p><h2 id="account-inbox-title">Account requests<span class="accent-dot">.</span></h2></div><button class="dialog-close" type="button" data-close-dialog aria-label="Close account requests">×</button></div>
+    <p class="muted-copy">Private requests submitted from the Arcade login screen.</p>
+    <div id="account-request-list" class="friends-list"><p class="muted-copy">Loading requests…</p></div>
+    <p id="account-inbox-status" class="field-help" role="status" aria-live="polite"></p>
+    <div class="dialog-foot"><span>OWNER ACCESS ONLY</span><button class="button button-primary" type="button" data-close-dialog>DONE <span>✓</span></button></div>
+  </section></div>
+  <div id="profile-menu" class="profile-menu" hidden><button id="edit-profile" type="button">EDIT PROFILE <span>↗</span></button><button id="open-profile-settings" type="button">PROFILE SETTINGS <span>⚙</span></button><button id="open-account-inbox" type="button" hidden>ACCOUNT REQUESTS <span>↗</span></button><button id="profile-signout" type="button">SWITCH PLAYER <span>⇥</span></button></div>
 
   <script src="/idk/social/supabase-config.js?v=arcade-supabase-20261217-1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
