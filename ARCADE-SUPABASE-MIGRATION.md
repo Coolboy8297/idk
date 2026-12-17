@@ -12,27 +12,16 @@ This is a staged migration. GitHub Pages remains the website host. Supabase is b
    - Site URL: `https://coolboy8297.github.io/idk/`
    - Redirect URL: `https://coolboy8297.github.io/idk/**`
 
-## Existing Arcade accounts
+## Arcade account provisioning
 
-The old Arcade accounts were local profile/password checks, not Supabase Auth users. Supabase cannot securely inherit those browser-only accounts automatically. Existing players must be connected to real Supabase Auth users before the new login can work.
+- Arcade-only accounts use internal Auth aliases in the format `<username>@arcade.veyaora.app`. Players sign in with their username and password; they do not type an email.
+- Colton's owner account is already provisioned as `colton@arcade.veyaora.app`, with username metadata `colton` and membership in `public.arcade_admins`.
+- The Social Auth trigger skips Arcade aliases, so Arcade-only users do not get Social profiles.
+- New account requests are reviewed from Colton's **Account requests** inbox. Approving a request calls the `arcade-create-approved-account` Edge Function.
+- The Edge Function verifies the signed-in Arcade admin, creates the Auth user with the requested username metadata, and marks the request approved. It generates a one-time temporary password; the owner must give it to the new player securely. At first sign-in, the player is prompted to choose a permanent password.
+- The temporary password is returned once and is not stored in the request table. Never put the Supabase `service_role` key in browser code or GitHub.
 
-Arcade and Social should use the **same Supabase Auth user** whenever a person already has a Social account. This keeps one identity across both parts of VEYΛORA.
-
-- Arcade-only accounts use internal Auth aliases: `colton@arcade.veyaora.app`, `ethan@arcade.veyaora.app`, `john@arcade.veyaora.app`, and `noah@arcade.veyaora.app`. Players sign in with their username and password; they do not type an email.
-- In **Authentication → Settings / Sign In**, turn off email confirmation for this project because these internal aliases are not mailboxes and cannot receive confirmation messages.
-- Create each user in **Authentication → Users → Add user → Create new user** with the matching internal alias, the chosen password, and user metadata such as `{"username":"colton","display_name":"Colton"}`.
-- Set Colton's password only in the Supabase Dashboard. Never put it in GitHub files, SQL checked into the repository, or browser JavaScript.
-- Ethan, John, and Noah can keep their existing password when their Auth users are provisioned, if that is the password they want to retain.
-- New account requests no longer ask for an email. When approving a request, create its Auth user with `<requested_username>@arcade.veyaora.app` and metadata containing that username.
-
-After confirming Colton's Auth user, run this in SQL Editor to grant the account-request inbox permission:
-
-```sql
-insert into public.arcade_admins(user_id)
-select id from auth.users
-where lower(raw_user_meta_data->>'username') = 'colton'
-on conflict do nothing;
-```
+The previous browser-only profiles/password checks cannot be securely converted into Supabase Auth users without each player's password being re-established. The four existing display profiles remain in the Arcade UI, but only accounts actually present in Supabase Auth can sign in.
 
 ## What this migration adds
 
@@ -47,4 +36,4 @@ The existing Firebase Realtime Database and anonymous Firebase session are retai
 
 ## Important
 
-This SQL creates the backend foundation; it does not automatically create the four Auth users or migrate old localStorage data. The frontend switch must happen after those users are provisioned and tested. Never expose the Supabase `service_role` key.
+The database foundation and account-provisioning function are in place. The website changes are staged on the `supabase-backend-migration` branch and must be tested before merging into `main`. Never expose the Supabase `service_role` key.
