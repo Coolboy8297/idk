@@ -54,6 +54,9 @@ on public.arcade_account_requests for update to authenticated
 using (public.is_arcade_admin())
 with check (public.is_arcade_admin() and reviewed_by = auth.uid());
 
+grant insert on public.arcade_account_requests to anon, authenticated;
+grant select, update on public.arcade_account_requests to authenticated;
+
 -- Per-account saved games. Game catalog itself remains in the static website.
 create table if not exists public.arcade_game_saves (
   user_id uuid not null references auth.users(id) on delete cascade,
