@@ -146,12 +146,10 @@
     const name = $("#request-name").value.trim();
     const requestedUsername = $("#request-username").value.trim().toLowerCase();
     const invitedBy = $("#request-inviter").value.trim();
-    const email = $("#request-email").value.trim().toLowerCase();
     if (name.length < 2 || name.length > 30 ||
         !/^[a-z0-9_]{3,20}$/.test(requestedUsername) ||
-        invitedBy.length < 2 || invitedBy.length > 30 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) {
-      requestStatus.textContent = "CHECK YOUR NAME, USERNAME, INVITER, AND EMAIL. USERNAMES MUST BE 3–20 LETTERS, NUMBERS, OR UNDERSCORES.";
+        invitedBy.length < 2 || invitedBy.length > 30) {
+      requestStatus.textContent = "CHECK YOUR NAME, USERNAME, AND INVITER. USERNAMES MUST BE 3–20 LETTERS, NUMBERS, OR UNDERSCORES.";
       return;
     }
     if (!supabase) {
@@ -163,14 +161,13 @@
     requestStatus.textContent = "SENDING REQUEST...";
     try {
       const { error } = await supabase.from("arcade_account_requests").insert({
-        name, requested_username: requestedUsername, invited_by: invitedBy, email
+        name, requested_username: requestedUsername, invited_by: invitedBy
       });
       if (error) throw error;
       requestStatus.textContent = "REQUEST RECEIVED. THE SITE OWNER WILL REVIEW IT.";
       $("#request-name").value = "";
       $("#request-username").value = "";
       $("#request-inviter").value = "";
-      $("#request-email").value = "";
     } catch (error) {
       requestStatus.textContent = error?.code === "23505"
         ? "THAT USERNAME HAS ALREADY BEEN REQUESTED. TRY ANOTHER."
@@ -259,10 +256,10 @@
   loginForm.addEventListener("submit", async event => {
     event.preventDefault();
     const submitted = loginName.value.trim().toLowerCase();
-    const email = $("#login-email").value.trim().toLowerCase();
+    const email = submitted + "@arcade.veyaora.app";
     const password = loginPassword.value;
-    if (!/^[a-z0-9_]{3,20}$/.test(submitted) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
-      loginError.textContent = "ENTER YOUR USERNAME, ACCOUNT EMAIL, AND PASSWORD.";
+    if (!/^[a-z0-9_]{3,20}$/.test(submitted) || !password) {
+      loginError.textContent = "ENTER YOUR USERNAME AND PASSWORD.";
       return;
     }
     if (!supabase) {
