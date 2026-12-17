@@ -19,7 +19,15 @@ function renderProfile(){
  if(p.avatarUrl){const img=document.createElement("img");img.src=p.avatarUrl;img.alt="Profile";$("#preview-avatar").replaceChildren(img);}
  $("#profile-link").href="./profile.html?u="+encodeURIComponent(p.username||"");
 }
-async function loadProfile(){const snap=await db.ref("social/profiles/"+currentUser.uid).once("value");profile=snap.val()||{};renderProfile();await loadTracks();}
+async function loadProfile(){let snap=await db.ref("social/profiles/"+currentUser.uid).once("value");
+ if(!snap.exists()){
+  for(let attempt=0;attempt<12&&!snap.exists();attempt++){
+   await new Promise(resolve=>setTimeout(resolve,250));
+   snap=await db.ref("social/profiles/"+currentUser.uid).once("value");
+  }
+ }
+ if(!snap.exists())throw new Error("No profile was found for this account yet. Try signing out and back in.");
+ profile=snap.val()||{};renderProfile();await loadTracks();}
 function showApp(){authBox.hidden=true;appBox.hidden=false;$("#logout").hidden=false;}
 function showAuth(){authBox.hidden=false;appBox.hidden=true;$("#logout").hidden=true;}
 $("#register-form").addEventListener("submit",async e=>{
