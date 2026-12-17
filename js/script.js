@@ -195,7 +195,7 @@
     host.replaceChildren();
     status.textContent = "LOADING…";
     const { data, error } = await supabase.from("arcade_account_requests")
-      .select("id,name,requested_username,invited_by,email,created_at,status")
+      .select("id,name,requested_username,invited_by,created_at,status")
       .eq("status", "pending").order("created_at", { ascending: true });
     if (error) {
       status.textContent = "COULDN’T LOAD REQUESTS. CHECK ADMIN ACCESS AND DATABASE SETUP.";
@@ -214,7 +214,7 @@
       const title = document.createElement("strong");
       title.textContent = request.name + "  ·  @" + request.requested_username;
       const meta = document.createElement("small");
-      meta.textContent = request.email + " · Invited by " + request.invited_by;
+      meta.textContent = "Invited by " + request.invited_by;
       const date = document.createElement("small");
       date.textContent = new Date(request.created_at).toLocaleString();
       details.append(title, meta, date);
@@ -226,17 +226,57 @@
         button.textContent = decision.toUpperCase();
         button.addEventListener("click", async () => {
           button.disabled = true;
+          if (decision === "approved") {
+            status.textContent = "CREATING ARCADE ACCOUNT…";
+            try {
+              const { data: result, error: invokeError } = await supabase.functions.invoke(
+                "arcade-create-approved-account",
+                { body: { request_id: request.id } }
+              );
+              if (invokeError) throw invokeError;
+              if (!result?.success || !result?.temporary_password) {
+                throw new Error(result?.error || "Account creation failed.");
+              }
+              const credential = document.createElement("section");
+              credential.className = "account-credential";
+              const heading = document.createElement("strong");
+              heading.textContent = "ACCOUNT CREATED — COPY THIS TEMPORARY PASSWORD";
+              const username = document.createElement("p");
+              username.textContent = "Username: " + result.username;
+              const password = document.createElement("code");
+              password.textContent = result.temporary_password;
+              const copy = document.createElement("button");
+              copy.className = "person-action";
+              copy.textContent = "COPY PASSWORD";
+              copy.addEventListener("click", async () => {
+                try {
+                  await navigator.clipboard.writeText(result.temporary_password);
+                  copy.textContent = "COPIED";
+                } catch (_) {
+                  copy.textContent = "SELECT AND COPY THE PASSWORD";
+                }
+              });
+              const warning = document.createElement("small");
+              warning.textContent = "Give this password to the new player securely. They will be asked to choose a new password at first sign-in. This password will not be shown again.";
+              credential.append(heading, username, password, copy, warning);
+              status.replaceChildren(credential);
+              await loadAccountRequests();
+              status.append(credential);
+            } catch (error) {
+              status.textContent = "COULDN’T CREATE ACCOUNT: " + (error?.message || "Please try again.");
+              button.disabled = false;
+            }
+            return;
+          }
           const { error: updateError } = await supabase.from("arcade_account_requests")
-            .update({ status: decision, reviewed_by: arcadeAuthUser.id, reviewed_at: new Date().toISOString() })
+            .update({ status: "rejected", reviewed_by: arcadeAuthUser.id, reviewed_at: new Date().toISOString() })
             .eq("id", request.id).eq("status", "pending");
           if (updateError) {
             status.textContent = "COULDN’T UPDATE THIS REQUEST: " + updateError.message;
             button.disabled = false;
             return;
           }
-          status.textContent = decision === "approved"
-            ? "APPROVED. CREATE THE AUTH USER IN SUPABASE AUTH → USERS USING THE REQUESTED USERNAME."
-            : "REQUEST REJECTED.";
+          status.textContent = "REQUEST REJECTED.";
           await loadAccountRequests();
         });
         actions.append(button);
@@ -244,7 +284,7 @@
       card.append(details, actions);
       host.append(card);
     });
-    status.textContent = "APPROVAL MARKS THE REQUEST. THE AUTH USER STILL NEEDS TO BE PROVISIONED IN SUPABASE.";
+    status.textContent = "APPROVING A REQUEST CREATES ITS ARCADE LOGIN AUTOMATICALLY.";
   }
 
   $("#open-account-inbox")?.addEventListener("click", async () => {
@@ -279,6 +319,21 @@
       if (metadataName !== submitted) {
         await supabase.auth.signOut();
         throw new Error("That account's username metadata does not match the login name.");
+      }
+      if (data.user?.user_metadata?.must_change_password === true) {
+        const newPassword = window.prompt("FIRST SIGN-IN: Choose a new password (at least 8 characters).");
+        if (!newPassword || newPassword.length < 8) {
+          await supabase.auth.signOut();
+          throw new Error("You must choose a new password of at least 8 characters before entering the Arcade.");
+        }
+        const { error: passwordError } = await supabase.auth.updateUser({
+          password: newPassword,
+          data: { must_change_password: false }
+        });
+        if (passwordError) {
+          await supabase.auth.signOut();
+          throw new Error("Could not save your new password: " + passwordError.message);
+        }
       }
       arcadeAuthUser = data.user;
       activePlayer = metadataName.charAt(0).toUpperCase() + metadataName.slice(1);
