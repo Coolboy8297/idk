@@ -18,10 +18,12 @@ The old Arcade accounts were local profile/password checks, not Supabase Auth us
 
 Arcade and Social should use the **same Supabase Auth user** whenever a person already has a Social account. This keeps one identity across both parts of VEYΛORA.
 
-- If Colton, Ethan, John, or Noah already has a Social account, use that same account and its existing email/password.
-- If an Arcade player does not have a Supabase Auth account yet, create one in **Authentication → Users** with their real email and user metadata containing `{"username":"colton","display_name":"Colton"}` (use the matching username for each player).
+- Arcade-only accounts use internal Auth aliases: `colton@arcade.veyaora.app`, `ethan@arcade.veyaora.app`, `john@arcade.veyaora.app`, and `noah@arcade.veyaora.app`. Players sign in with their username and password; they do not type an email.
+- In **Authentication → Settings / Sign In**, turn off email confirmation for this project because these internal aliases are not mailboxes and cannot receive confirmation messages.
+- Create each user in **Authentication → Users → Add user → Create new user** with the matching internal alias, the chosen password, and user metadata such as `{"username":"colton","display_name":"Colton"}`.
 - Set Colton's password only in the Supabase Dashboard. Never put it in GitHub files, SQL checked into the repository, or browser JavaScript.
-- Ethan, John, and Noah can keep their existing password when their Auth users are provisioned, provided those accounts do not already exist with a different password.
+- Ethan, John, and Noah can keep their existing password when their Auth users are provisioned, if that is the password they want to retain.
+- New account requests no longer ask for an email. When approving a request, create its Auth user with `<requested_username>@arcade.veyaora.app` and metadata containing that username.
 
 After confirming Colton's Auth user, run this in SQL Editor to grant the account-request inbox permission:
 
