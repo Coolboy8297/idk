@@ -45,7 +45,7 @@ async function load(){
  await loadGuestbook();
 }
 async function loadGuestbook(){
- const {data,error}=await sb.from("guestbook_entries").select("id,message,created_at,author:profiles!guestbook_entries_author_id_fkey(username,display_name)").eq("profile_id",currentProfile.id).order("created_at",{ascending:false}).limit(30);
+ const {data,error}=await sb.from("guestbook_entries").select("id,message,author_id,created_at,author:profiles!guestbook_entries_author_id_fkey(username,display_name)").eq("profile_id",currentProfile.id).order("created_at",{ascending:false}).limit(30);
  const list=$("#guestbook");list.replaceChildren();
  if(error){list.textContent=error.message;return;}
  if(!data.length){list.textContent="No guestbook entries yet. Be the first to sign!";return;}
@@ -54,7 +54,7 @@ async function loadGuestbook(){
   card.className="post";head.className="post-head";
   n.textContent=m.author?.display_name||m.author?.username||"Member";
   time.textContent=new Date(m.created_at).toLocaleString();
-  body.textContent=m.message;head.append(n,time);card.append(head,body);list.append(card);
+  body.textContent=m.message;head.append(n,time);card.append(head,body);if(signedInUser&&m.author_id===signedInUser.id){const remove=document.createElement("button");remove.type="button";remove.className="delete-post";remove.textContent="DELETE ENTRY";remove.addEventListener("click",async()=>{if(!confirm("Delete this guestbook entry?"))return;remove.disabled=true;const {error}=await sb.from("guestbook_entries").delete().eq("id",m.id);if(error){$("#guest-status").textContent=error.message;remove.disabled=false;return;}await loadGuestbook();});card.append(remove);}list.append(card);
  });
 }
 $("#guest-form").addEventListener("submit",async e=>{
