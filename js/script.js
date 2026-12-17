@@ -259,9 +259,10 @@
   loginForm.addEventListener("submit", async event => {
     event.preventDefault();
     const submitted = loginName.value.trim().toLowerCase();
+    const email = $("#login-email").value.trim().toLowerCase();
     const password = loginPassword.value;
-    if (!/^[a-z0-9_]{3,20}$/.test(submitted) || !password) {
-      loginError.textContent = "ENTER A VALID USERNAME AND PASSWORD.";
+    if (!/^[a-z0-9_]{3,20}$/.test(submitted) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
+      loginError.textContent = "ENTER YOUR USERNAME, ACCOUNT EMAIL, AND PASSWORD.";
       return;
     }
     if (!supabase) {
@@ -273,7 +274,7 @@
     loginError.textContent = "SIGNING IN…";
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: submitted + "@arcade.veyaora.app",
+        email,
         password
       });
       if (error) throw error;
