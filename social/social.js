@@ -10,7 +10,7 @@ const clean=s=>String(s||"").trim(), short=(s,n)=>clean(s).slice(0,n);
 const say=(id,msg)=>{const el=$(id);if(el)el.textContent=msg;};
 function showTab(tab){$$("[data-auth-tab]").forEach(b=>b.classList.toggle("active",b.dataset.authTab===tab));$("#login-form").hidden=tab!=="login";$("#register-form").hidden=tab!=="register";say("#auth-status","");}
 $$("[data-auth-tab]").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.authTab)));
-function showApp(on){$("#auth").hidden=on;$("#app").hidden=!on;$("#logout").hidden=!on;}
+function showApp(on){$("#auth").hidden=on;$("#app").hidden=!on;$("#logout").hidden=!on;$("#post-form").hidden=!on;$("#post-auth-note").hidden=on;}
 function publicUrl(bucket,path){return sb.storage.from(bucket).getPublicUrl(path).data.publicUrl;}
 function renderProfile(){
  const p=profile||{},name=p.display_name||p.username||"Your Name";
@@ -36,7 +36,7 @@ $("#register-form").addEventListener("submit",async e=>{
 $("#login-form").addEventListener("submit",async e=>{e.preventDefault();say("#auth-status","Logging in...");const {error}=await sb.auth.signInWithPassword({email:$("#login-email").value.trim(),password:$("#login-password").value});if(error)say("#auth-status",error.message);});
 $("#logout").addEventListener("click",()=>sb.auth.signOut());
 sb.auth.onAuthStateChange(async(_event,session)=>{
- user=session?.user||null;if(!user){showApp(false);return;}
+ user=session?.user||null;if(!user){showApp(false);await loadFeed();return;}
  try{await loadProfile();showApp(true);await loadFeed();}catch(e){say("#profile-status","Could not load profile: "+e.message);showApp(true);}
 });
 $("#profile-form").addEventListener("submit",async e=>{
