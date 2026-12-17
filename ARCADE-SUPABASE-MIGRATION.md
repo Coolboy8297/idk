@@ -14,22 +14,21 @@ This is a staged migration. GitHub Pages remains the website host. Supabase is b
 
 ## Existing Arcade accounts
 
-The old Arcade accounts were local profile/password checks, not Supabase Auth users. Supabase cannot securely inherit those browser-only accounts automatically. Each existing player must be provisioned once in **Authentication → Users** before the new Supabase login can be enabled.
+The old Arcade accounts were local profile/password checks, not Supabase Auth users. Supabase cannot securely inherit those browser-only accounts automatically. Existing players must be connected to real Supabase Auth users before the new login can work.
 
-Use a username-based login alias for the legacy player accounts:
-- `colton@arcade.veyaora.app`
-- `ethan@arcade.veyaora.app`
-- `john@arcade.veyaora.app`
-- `noah@arcade.veyaora.app`
+Arcade and Social should use the **same Supabase Auth user** whenever a person already has a Social account. This keeps one identity across both parts of VEYΛORA.
 
-Set each password in the Supabase Dashboard. Do not put passwords in GitHub files, SQL checked into the repository, or browser JavaScript. Colton's password should be entered only in the Dashboard's user-creation form. Ethan, John, and Noah can retain their existing password when their Auth users are provisioned.
+- If Colton, Ethan, John, or Noah already has a Social account, use that same account and its existing email/password.
+- If an Arcade player does not have a Supabase Auth account yet, create one in **Authentication → Users** with their real email and user metadata containing `{"username":"colton","display_name":"Colton"}` (use the matching username for each player).
+- Set Colton's password only in the Supabase Dashboard. Never put it in GitHub files, SQL checked into the repository, or browser JavaScript.
+- Ethan, John, and Noah can keep their existing password when their Auth users are provisioned, provided those accounts do not already exist with a different password.
 
-After creating Colton's Auth user, run this in SQL Editor to grant the account-request inbox permission:
+After confirming Colton's Auth user, run this in SQL Editor to grant the account-request inbox permission:
 
 ```sql
 insert into public.arcade_admins(user_id)
 select id from auth.users
-where email = 'colton@arcade.veyaora.app'
+where lower(raw_user_meta_data->>'username') = 'colton'
 on conflict do nothing;
 ```
 
