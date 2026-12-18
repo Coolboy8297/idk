@@ -16,26 +16,15 @@ The SQL creates the invitation and ICE-signal tables, enables row-level security
 
 If the SQL Editor reports that a table is already in the Realtime publication, the setup can still be okay; the script checks publication membership before adding the tables.
 
-## 3. Add the browser keys
+## 3. Shared browser configuration
 
-In Supabase, copy the **Project URL** and the **Publishable key** (or the legacy `anon` public key). Open:
+The Arcade now loads `social/supabase-config.js`, the same file already used by VEYΛORA Social, and reuses its Project URL and publishable key automatically. Do not copy the key into a second file.
 
-`js/supabase-config.js`
-
-Fill in:
-
-```js
-window.VEYAORA_SUPABASE_CONFIG = {
-  url: "https://YOUR-PROJECT-REF.supabase.co",
-  anonKey: "YOUR-PUBLISHABLE-OR-ANON-KEY"
-};
-```
-
-The publishable/anon key is intended for browser use. **Never put a `service_role` key or a secret API key in this file.**
+The publishable key is intended for browser use. **Never put a `service_role` key or a secret API key in website code.**
 
 ## 4. Commit and test
 
-Commit the config change, then reload VEYΛORA on both devices. Both players need to reload once so their online-presence record receives its Supabase user ID. Then test a voice call first, followed by video.
+After the SQL and anonymous sign-in setting are in place, reload VEYΛORA on both devices. Both players need to reload once so their online-presence record receives its Supabase user ID. Then test a voice call first, followed by video.
 
 ## Important
 
