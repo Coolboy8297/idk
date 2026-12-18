@@ -1039,21 +1039,41 @@
     const remoteVideo = $("#community-remote-video");
     const remoteAudio = $("#community-remote-audio");
     if (callType === "video") {
+      // Keep video and audio playback separate. Chrome can block audio autoplay
+      // when it is attached to a remote video element after the call handshake.
       remoteVideo.hidden = false;
-      remoteAudio.hidden = true;
       remoteVideo.srcObject = stream;
       remoteVideo.autoplay = true;
       remoteVideo.playsInline = true;
-      remoteVideo.muted = false;
+      remoteVideo.muted = true;
       remoteVideo.play().catch(error => {
-        setCallStatus("VIDEO RECEIVED · PRESS PLAY IF VIDEO DOES NOT START.");
+        setCallStatus("VIDEO RECEIVED · VIDEO PLAYBACK NEEDS A CLICK.");
         console.warn("[VEYΛORA VIDEO PLAYBACK]",error?.name || error);
+      });
+
+      remoteAudio.hidden = false;
+      remoteAudio.controls = false;
+      remoteAudio.autoplay = true;
+      remoteAudio.playsInline = true;
+      remoteAudio.srcObject = new MediaStream(stream.getAudioTracks());
+      remoteAudio.play().then(() => {
+        remoteAudio.controls = false;
+      }).catch(error => {
+        // Show native play controls if the browser's autoplay policy blocks audio.
+        remoteAudio.controls = true;
+        setCallStatus("AUDIO PLAYBACK BLOCKED · PRESS PLAY ON THE AUDIO PLAYER.");
+        console.warn("[VEYΛORA AUDIO PLAYBACK]",error?.name || error);
       });
     } else {
       remoteVideo.hidden = true;
       remoteAudio.hidden = false;
-      remoteAudio.srcObject = stream;
-      remoteAudio.play().catch(() => {});
+      remoteAudio.controls = false;
+      remoteAudio.srcObject = new MediaStream(stream.getAudioTracks());
+      remoteAudio.play().catch(error => {
+        remoteAudio.controls = true;
+        setCallStatus("AUDIO PLAYBACK BLOCKED · PRESS PLAY ON THE AUDIO PLAYER.");
+        console.warn("[VEYΛORA AUDIO PLAYBACK]",error?.name || error);
+      });
     }
   }
 
