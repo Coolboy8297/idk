@@ -959,6 +959,7 @@
   }
 
   function updateCommunityPresence() {
+    updateSupabaseCallPresence();
     if (!communityPresenceRef || !communityUser) return;
     const profile = getProfile(activePlayer);
     const playingGame = gameScreen && !gameScreen.hidden;
@@ -969,7 +970,6 @@
       activity:(playingGame ? "Playing · " + activeGameTitle : "In Arcade").slice(0,40),
       ...(callSupabaseUser ? {supabaseUid:callSupabaseUser.id} : {})
     }).catch(() => {});
-    updateSupabaseCallPresence();
   }
 
 
