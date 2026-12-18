@@ -885,7 +885,40 @@
 
   // One-to-one WebRTC calls use Firebase only for private signaling.
   // Camera and microphone are requested only after a deliberate call/accept action.
-  const rtcConfig = {iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"},{urls:"stun:stun.cloudflare.com:3478"}]};
+  const rtcConfig = {iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"},{urls:"stun:stun.cloudflare.com:3478"}],iceTransportPolicy:"all"};
+  let turnCredentialsLoaded = false;
+  let turnCredentialFetchPromise = null;
+  async function refreshTurnIceServers() {
+    const endpoint = String(window.VEYAORA_TURN_CREDENTIALS_URL || "").trim();
+    if (!endpoint) {
+      console.warn("[VEYΛORA TURN] Credentials endpoint is not configured yet.");
+      return false;
+    }
+    if (turnCredentialFetchPromise) return turnCredentialFetchPromise;
+    turnCredentialFetchPromise = (async () => {
+      try {
+        const response = await fetch(endpoint,{method:"GET",cache:"no-store",credentials:"omit",headers:{Accept:"application/json"}});
+        if (!response.ok) throw new Error("TURN endpoint HTTP " + response.status);
+        const payload = await response.json();
+        const servers = payload?.iceServers;
+        if (!Array.isArray(servers) || !servers.some(server => {
+          const urls = Array.isArray(server?.urls) ? server.urls : [server?.urls];
+          return urls.some(url => typeof url === "string" && url.startsWith("turn"));
+        })) throw new Error("TURN credentials missing from response");
+        rtcConfig.iceServers = servers;
+        turnCredentialsLoaded = true;
+        console.info("[VEYΛORA TURN] Short-lived TURN credentials loaded.");
+        return true;
+      } catch (error) {
+        turnCredentialsLoaded = false;
+        console.error("[VEYΛORA TURN] Credential fetch failed:",error);
+        return false;
+      } finally {
+        turnCredentialFetchPromise = null;
+      }
+    })();
+    return turnCredentialFetchPromise;
+  }
   async function getCallMedia(callType) {
     try {
       return await navigator.mediaDevices.getUserMedia({audio:true,video:callType==="video"});
@@ -1218,6 +1251,8 @@
       await callRef.child("status").set("ringing");
       call.callRef.child("status").onDisconnect().set("ended");
       showActiveCall(call);
+      await refreshTurnIceServers();
+      if (!turnCredentialsLoaded) setCallStatus("CONNECTING · TURN RELAY UNAVAILABLE, TRYING DIRECT NETWORK...");
       const pc = createCallPeer(call);
       stream.getTracks().forEach(track => pc.addTrack(track,stream));
       // Always negotiate a video receive slot for video calls. If this caller's
@@ -1475,6 +1510,7 @@
     if(call.peers.has(peerUid)||!call.participants[peerUid]) return;
     const [uidA,uidB]=groupPair(communityUser.uid,peerUid);
     const pairRef=groupPath(call.id).child("connections/"+uidA+"/"+uidB);
+    await refreshTurnIceServers();
     const pc=new RTCPeerConnection(rtcConfig);
     const audioTrack=call.stream.getAudioTracks()[0];
     const cameraTrack=call.stream.getVideoTracks()[0];
