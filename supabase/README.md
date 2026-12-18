@@ -1,6 +1,6 @@
 # VEYΛORA Supabase call setup
 
-This config moves **one-to-one voice/video call signaling** (incoming invites, SDP offers/answers, and ICE candidates) to Supabase. It does not move community chat, online presence, or group calls yet; those still use the existing Firebase community service.
+This config moves **one-to-one voice/video calling** to Supabase: online call discovery uses Supabase Presence, and invitations, SDP offers/answers, and ICE candidates use Supabase database tables. Community chat, website-wide player count, and group calls still use the existing Firebase community service.
 
 ## 1. Create the Supabase project
 
@@ -40,6 +40,7 @@ Commit the config change, then reload VEYΛORA on both devices. Both players nee
 ## Important
 
 - One-to-one call signaling uses Supabase after this change.
-- The online-player list still comes from Firebase presence, and community chat and group calls still use Firebase.
+- The direct-call player list and one-to-one call signaling use Supabase, so direct calls do not depend on Firebase.
+- Community chat, website-wide player count, and group calls still use Firebase.
 - Supabase carries the signaling messages, not the actual camera/microphone stream. WebRTC still needs a TURN relay for networks that block direct peer-to-peer connections. The existing TURN Worker URL in `js/firebase-config.js` must be set to a deployed Worker endpoint for relay support.
 - Do not share dashboard passwords, service-role keys, or secret API keys.
