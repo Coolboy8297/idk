@@ -72,6 +72,9 @@
   let callSupabaseUser = null;
   let callSupabaseReady = null;
   let incomingCallsChannel = null;
+  let callPresenceChannel = null;
+  let callPresenceReady = false;
+  let callPresencePlayers = [];
   let activeCall = null;
   const incomingCommunityCalls = new Map();
 
@@ -907,6 +910,54 @@
     return callSupabaseReady;
   }
 
+  function updateSupabaseCallPresence() {
+    if (!callPresenceChannel || !callSupabaseUser) return;
+    const profile = getProfile(activePlayer);
+    const playingGame = gameScreen && !gameScreen.hidden;
+    callPresenceChannel.track({
+      supabaseUid:callSupabaseUser.id,
+      firebaseUid:communityUser?.uid || "",
+      player:activePlayer,
+      name:profile.displayName,
+      avatar:profile.avatar,
+      activity:(playingGame ? "Playing · " + activeGameTitle : "In Arcade").slice(0,40),
+      updatedAt:Date.now()
+    }).catch(error => console.warn("[VEYΛORA CALLS] Presence update failed:",error));
+  }
+
+  function startSupabaseCallPresence() {
+    if (!callSupabase || !callSupabaseUser || callPresenceChannel) return;
+    callPresenceChannel = callSupabase.channel("veyaora-call-lobby",{
+      config:{presence:{key:callSupabaseUser.id}}
+    });
+    callPresenceChannel
+      .on("presence",{event:"sync"},() => {
+        const state = callPresenceChannel.presenceState();
+        const players = [];
+        Object.entries(state).forEach(([key,metas]) => {
+          const details = Array.isArray(metas) && metas.length ? metas[0] : {};
+          players.push({
+            supabaseUid:String(details.supabaseUid || key),
+            firebaseUid:String(details.firebaseUid || ""),
+            player:String(details.player || "Player"),
+            name:String(details.name || details.player || "Player"),
+            avatar:String(details.avatar || ""),
+            activity:String(details.activity || "In Arcade")
+          });
+        });
+        callPresencePlayers = players;
+        callPresenceReady = true;
+        renderOnlinePlayers(onlinePresenceSnapshot);
+      })
+      .subscribe(status => {
+        if (status === "SUBSCRIBED") updateSupabaseCallPresence();
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.error("[VEYΛORA CALLS] Presence channel:",status);
+          setCallStatus("CALL NETWORK UNAVAILABLE · CHECK SUPABASE.");
+        }
+      });
+  }
+
   function updateCommunityPresence() {
     if (!communityPresenceRef || !communityUser) return;
     const profile = getProfile(activePlayer);
@@ -918,6 +969,7 @@
       activity:(playingGame ? "Playing · " + activeGameTitle : "In Arcade").slice(0,40),
       ...(callSupabaseUser ? {supabaseUid:callSupabaseUser.id} : {})
     }).catch(() => {});
+    updateSupabaseCallPresence();
   }
 
 
@@ -984,12 +1036,36 @@
   function renderOnlinePlayers(snapshot) {
     if (!onlinePlayersHost) return;
     onlinePlayersHost.replaceChildren();
-    if(!onlinePresenceSnapshot && snapshot) onlinePresenceSnapshot=snapshot;
-    let count = 0;
-    snapshot?.forEach(child => {
-      if (child.key === communityUser?.uid) return;
-      const player = child.val() || {};
-      if (!isPresenceActive(player)) return;
+
+    // Direct voice/video calling uses Supabase Presence, not Firebase presence.
+    // Firebase IDs are carried only as an optional bridge for existing group-call controls.
+    let players = [];
+    if (callPresenceReady) {
+      players = callPresencePlayers.filter(player => player.supabaseUid !== callSupabaseUser?.id);
+    } else if (snapshot) {
+      snapshot.forEach(child => {
+        if (child.key === communityUser?.uid) return;
+        const player = child.val() || {};
+        if (!isPresenceActive(player)) return;
+        players.push({
+          supabaseUid:String(player.supabaseUid || ""),
+          firebaseUid:child.key,
+          player:String(player.player || "Player"),
+          name:String(player.name || player.player || "Player"),
+          activity:String(player.activity || "In Arcade")
+        });
+      });
+    }
+
+    if (!callPresenceReady && !players.length) {
+      const loading = document.createElement("p");
+      loading.className = "community-empty";
+      loading.textContent = "Connecting to the call network...";
+      onlinePlayersHost.appendChild(loading);
+      return;
+    }
+
+    players.forEach(player => {
       const name = String(player.name || player.player || "Player").slice(0,18);
       const row = document.createElement("div");
       row.className = "community-online-player";
@@ -1003,9 +1079,14 @@
       identity.append(label,activity);
       const actions = document.createElement("div");
       actions.className = "community-call-actions";
-      if(activeGroupCall?.role==="host"){
-        const invite=document.createElement("button");invite.type="button";invite.className="button button-secondary community-call-button";
-        invite.textContent="INVITE TO GROUP";invite.dataset.groupCall=child.key;invite.disabled=Object.keys(activeGroupCall.participants).length>=4;actions.appendChild(invite);
+      if (activeGroupCall?.role === "host" && player.firebaseUid) {
+        const invite = document.createElement("button");
+        invite.type = "button";
+        invite.className = "button button-secondary community-call-button";
+        invite.textContent = "INVITE TO GROUP";
+        invite.dataset.groupCall = player.firebaseUid;
+        invite.disabled = Object.keys(activeGroupCall.participants).length >= 4;
+        actions.appendChild(invite);
       }
       for (const [kind,labelText] of [["voice","VOICE"],["video","VIDEO"]]) {
         const button = document.createElement("button");
@@ -1013,18 +1094,17 @@
         button.className = "button button-secondary community-call-button";
         button.textContent = labelText;
         button.dataset.callKind = kind;
-        button.dataset.callUid = child.key;
-        button.dataset.callSupabaseUid = String(player.supabaseUid || "");
+        button.dataset.callUid = player.firebaseUid || player.supabaseUid;
+        button.dataset.callSupabaseUid = player.supabaseUid;
         button.dataset.callName = name;
         button.disabled = Boolean(activeCall || activeGroupCall) || !callSupabaseUser || !player.supabaseUid;
-        if (!player.supabaseUid) button.title = "PLAYER NEEDS TO RELOAD VEYΛORA TO ENABLE CALLING";
         actions.appendChild(button);
       }
       row.append(identity,actions);
       onlinePlayersHost.appendChild(row);
-      count++;
     });
-    if (!count) {
+
+    if (!players.length) {
       const empty = document.createElement("p");
       empty.className = "community-empty";
       empty.textContent = "No other players are online right now.";
@@ -2072,6 +2152,7 @@
         });
         if (callIdentity) {
           watchIncomingCommunityCalls();
+          startSupabaseCallPresence();
           renderOnlinePlayers(onlinePresenceSnapshot);
         }
         watchGroupInvites();
@@ -2094,11 +2175,17 @@
   refreshProfilePicker();
   setPlayerSelection("Colton");
   setupLiveVisitors();
+  initializeSupabaseCalls().then(user => {
+    if (!user) return;
+    watchIncomingCommunityCalls();
+    startSupabaseCallPresence();
+  });
   const storedPlayer = sessionStorage.getItem("veyaoraArcadeLoggedIn");
   const restoredPlayer = ALLOWED_PLAYERS.find(name => name.toLowerCase() === String(storedPlayer || "").toLowerCase());
   if (restoredPlayer) {
     activePlayer = restoredPlayer;
     showHome();
+    updateSupabaseCallPresence();
   } else {
     sessionStorage.removeItem("veyaoraArcadeLoggedIn");
     showLogin();
