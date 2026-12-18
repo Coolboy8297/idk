@@ -1,9 +1,8 @@
 /*
- * Supabase public browser configuration for VEYΛORA call signaling.
- * Paste your Project URL and publishable (or legacy anon) key below.
- * Never put a service_role or secret API key in this file.
+ * Reuse the same public Supabase project settings as VEYΛORA Social.
+ * These are browser-safe publishable credentials; never put service_role or secret keys here.
  */
 window.VEYAORA_SUPABASE_CONFIG = {
-  url: "",
-  anonKey: ""
+  url: window.VEYAORA_SUPABASE_URL || "",
+  anonKey: window.VEYAORA_SUPABASE_ANON_KEY || ""
 };
