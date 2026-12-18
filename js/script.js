@@ -645,7 +645,9 @@
     const input = $("#community-chat-input");
     const send = $("#community-send");
     if (!communityReady) {
-      status.textContent = "COMMUNITY CHAT NEEDS FIREBASE CONFIGURATION.";
+      status.textContent = "CALLS USE SUPABASE · MESSAGING NEEDS FIREBASE.";
+      input.disabled = true;
+      send.disabled = true;
       return;
     }
     status.textContent = "CONNECTING TO COMMUNITY...";
@@ -1299,7 +1301,7 @@
     return pc;
   }
 
-  function listenForIce(call) {
+  async function listenForIce(call) {
     call.pendingCandidates = [];
     call.seenSignalIds = new Set();
     const receiveSignal = async signal => {
@@ -1316,25 +1318,31 @@
         }
       }
     };
-    call.signalChannel = callSupabase.channel("veyaora-signals-" + call.id)
-      .on("postgres_changes",{
-        event:"INSERT",schema:"public",table:"veyaora_call_signals",
-        filter:"call_id=eq." + call.id
-      },payload => receiveSignal(payload.new))
-      .subscribe(status => {
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          setCallStatus("SIGNALING CONNECTION INTERRUPTED.");
-        }
-      });
-    callSupabase.from("veyaora_call_signals")
-      .select("id,recipient_uid,signal_kind,payload")
-      .eq("call_id",call.id)
-      .eq("recipient_uid",callSupabaseUser.id)
-      .order("id",{ascending:true})
-      .then(({data,error}) => {
-        if (error) console.warn("[VEYΛORA CALLS] Could not load queued ICE candidates:",error);
-        (data || []).forEach(receiveSignal);
-      });
+    await new Promise((resolve,reject) => {
+      let settled = false;
+      call.signalChannel = callSupabase.channel("veyaora-signals-" + call.id)
+        .on("postgres_changes",{
+          event:"INSERT",schema:"public",table:"veyaora_call_signals",
+          filter:"call_id=eq." + call.id
+        },payload => receiveSignal(payload.new))
+        .subscribe(async status => {
+          if (status === "SUBSCRIBED" && !settled) {
+            settled = true;
+            const {data,error} = await callSupabase.from("veyaora_call_signals")
+              .select("id,recipient_uid,signal_kind,payload")
+              .eq("call_id",call.id)
+              .eq("recipient_uid",callSupabaseUser.id)
+              .order("id",{ascending:true});
+            if (error) console.warn("[VEYΛORA CALLS] Could not load queued ICE candidates:",error);
+            (data || []).forEach(receiveSignal);
+            resolve();
+          } else if ((status === "CHANNEL_ERROR" || status === "TIMED_OUT") && !settled) {
+            settled = true;
+            setCallStatus("SIGNALING CONNECTION INTERRUPTED.");
+            reject(new Error("SUPABASE_SIGNAL_CHANNEL_" + status));
+          }
+        });
+    });
   }
 
   async function flushPendingIce(call) {
@@ -1468,7 +1476,7 @@
       if (callType === "video" && !stream.getVideoTracks().length) {
         pc.addTransceiver("video",{direction:"recvonly"});
       }
-      listenForIce(call);
+      await listenForIce(call);
       watchActiveCallStatus(call);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -1535,7 +1543,7 @@
       };
       showActiveCall(call);
       const pc = createCallPeer(call);
-      listenForIce(call);
+      await listenForIce(call);
       await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
       await flushPendingIce(call);
       stream.getTracks().forEach(track => pc.addTrack(track,stream));
