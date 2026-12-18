@@ -1039,27 +1039,42 @@
     if (!onlinePlayersHost) return;
     onlinePlayersHost.replaceChildren();
 
-    // Direct voice/video calling uses Supabase Presence, not Firebase presence.
-    // Firebase IDs are carried only as an optional bridge for existing group-call controls.
-    let players = [];
-    if (callPresenceReady) {
-      players = callPresencePlayers.filter(player => player.supabaseUid !== callSupabaseUser?.id);
-    } else if (snapshot) {
+    // Merge the existing live Firebase roster with Supabase Realtime presence.
+    // This keeps online players visible even while a browser is joining Supabase Presence.
+    // Calling is enabled only when that player has a valid Supabase identity.
+    const playersById = new Map();
+
+    callPresencePlayers.forEach(player => {
+      if (!player.supabaseUid || player.supabaseUid === callSupabaseUser?.id) return;
+      playersById.set(player.supabaseUid,{...player});
+    });
+
+    if (snapshot) {
       snapshot.forEach(child => {
         if (child.key === communityUser?.uid) return;
-        const player = child.val() || {};
-        if (!isPresenceActive(player)) return;
-        players.push({
-          supabaseUid:String(player.supabaseUid || ""),
+        const record = child.val() || {};
+        if (!isPresenceActive(record)) return;
+
+        const supabaseUid = String(record.supabaseUid || "");
+        if (supabaseUid && supabaseUid === callSupabaseUser?.id) return;
+
+        const existing = supabaseUid ? playersById.get(supabaseUid) : null;
+        const player = {
+          supabaseUid,
           firebaseUid:child.key,
-          player:String(player.player || "Player"),
-          name:String(player.name || player.player || "Player"),
-          activity:String(player.activity || "In Arcade")
-        });
+          player:String(record.player || existing?.player || "Player"),
+          name:String(record.name || existing?.name || record.player || "Player"),
+          avatar:String(record.avatar || existing?.avatar || ""),
+          activity:String(record.activity || existing?.activity || "In Arcade")
+        };
+
+        if (supabaseUid) playersById.set(supabaseUid,{...(existing || {}),...player});
+        else playersById.set("firebase:" + child.key,player);
       });
     }
 
-    if (!callPresenceReady && !players.length) {
+    const players = Array.from(playersById.values());
+    if (!players.length && !callPresenceReady && !snapshot) {
       const loading = document.createElement("p");
       loading.className = "community-empty";
       loading.textContent = "Connecting to the call network...";
@@ -1081,6 +1096,7 @@
       identity.append(label,activity);
       const actions = document.createElement("div");
       actions.className = "community-call-actions";
+
       if (activeGroupCall?.role === "host" && player.firebaseUid) {
         const invite = document.createElement("button");
         invite.type = "button";
@@ -1090,6 +1106,7 @@
         invite.disabled = Object.keys(activeGroupCall.participants).length >= 4;
         actions.appendChild(invite);
       }
+
       for (const [kind,labelText] of [["voice","VOICE"],["video","VIDEO"]]) {
         const button = document.createElement("button");
         button.type = "button";
@@ -1097,11 +1114,13 @@
         button.textContent = labelText;
         button.dataset.callKind = kind;
         button.dataset.callUid = player.firebaseUid || player.supabaseUid;
-        button.dataset.callSupabaseUid = player.supabaseUid;
+        button.dataset.callSupabaseUid = player.supabaseUid || "";
         button.dataset.callName = name;
         button.disabled = Boolean(activeCall || activeGroupCall) || !callSupabaseUser || !player.supabaseUid;
+        if (!player.supabaseUid) button.title = "THIS PLAYER NEEDS TO RELOAD VEYΛORA TO ENABLE CALLING";
         actions.appendChild(button);
       }
+
       row.append(identity,actions);
       onlinePlayersHost.appendChild(row);
     });
