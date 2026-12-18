@@ -68,6 +68,10 @@
   let unreadCommunityMessages = 0;
   let onlinePresenceRef = null;
   let incomingCallsRef = null;
+  let callSupabase = null;
+  let callSupabaseUser = null;
+  let callSupabaseReady = null;
+  let incomingCallsChannel = null;
   let activeCall = null;
   const incomingCommunityCalls = new Map();
 
@@ -870,6 +874,39 @@
     }
   });
 
+  function initializeSupabaseCalls() {
+    if (callSupabaseReady) return callSupabaseReady;
+    callSupabaseReady = (async () => {
+      const config = window.VEYAORA_SUPABASE_CONFIG || {};
+      if (!config.url || !config.anonKey) throw new Error("SUPABASE_NOT_CONFIGURED");
+      if (!window.supabase || typeof window.supabase.createClient !== "function") {
+        throw new Error("SUPABASE_CLIENT_NOT_LOADED");
+      }
+      callSupabase = window.supabase.createClient(config.url,config.anonKey,{
+        auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}
+      });
+      const current = await callSupabase.auth.getSession();
+      if (current.error) throw current.error;
+      let user = current.data?.session?.user || null;
+      if (!user) {
+        const signedIn = await callSupabase.auth.signInAnonymously();
+        if (signedIn.error) throw signedIn.error;
+        user = signedIn.data?.user || signedIn.data?.session?.user || null;
+      }
+      if (!user?.id) throw new Error("SUPABASE_ANONYMOUS_SIGN_IN_FAILED");
+      callSupabaseUser = user;
+      console.info("[VEYΛORA CALLS] Supabase call identity ready.");
+      return user;
+    })().catch(error => {
+      callSupabase = null;
+      callSupabaseUser = null;
+      console.error("[VEYΛORA CALLS] Supabase setup failed:",error);
+      callSupabaseReady = null;
+      return null;
+    });
+    return callSupabaseReady;
+  }
+
   function updateCommunityPresence() {
     if (!communityPresenceRef || !communityUser) return;
     const profile = getProfile(activePlayer);
@@ -878,7 +915,8 @@
       player:activePlayer,
       name:profile.displayName,
       avatar:profile.avatar,
-      activity:(playingGame ? "Playing · " + activeGameTitle : "In Arcade").slice(0,40)
+      activity:(playingGame ? "Playing · " + activeGameTitle : "In Arcade").slice(0,40),
+      ...(callSupabaseUser ? {supabaseUid:callSupabaseUser.id} : {})
     }).catch(() => {});
   }
 
@@ -976,8 +1014,10 @@
         button.textContent = labelText;
         button.dataset.callKind = kind;
         button.dataset.callUid = child.key;
+        button.dataset.callSupabaseUid = String(player.supabaseUid || "");
         button.dataset.callName = name;
-        button.disabled = Boolean(activeCall || activeGroupCall);
+        button.disabled = Boolean(activeCall || activeGroupCall) || !callSupabaseUser || !player.supabaseUid;
+        if (!player.supabaseUid) button.title = "PLAYER NEEDS TO RELOAD VEYΛORA TO ENABLE CALLING";
         actions.appendChild(button);
       }
       row.append(identity,actions);
@@ -1023,49 +1063,84 @@
     });
   }
 
-  function watchIncomingCommunityCalls() {
-    if (!communityDb || !communityUser || incomingCallsRef) return;
-    incomingCallsRef = communityDb.ref("incomingCalls/" + communityUser.uid);
-    incomingCallsRef.on("child_added",snapshot => {
-      const invite = snapshot.val() || {};
-      const age = Date.now() - Number(invite.createdAt || 0);
-      if (invite.calleeUid !== communityUser.uid || age > 60000) {
-        snapshot.ref.remove().catch(() => {});
-        return;
-      }
-      incomingCommunityCalls.set(snapshot.key,invite);
+  function addIncomingSupabaseCall(row) {
+    if (!row || row.callee_uid !== callSupabaseUser?.id) return;
+    const age = Date.now() - Date.parse(row.created_at || "");
+    if (row.status !== "ringing" || !Number.isFinite(age) || age > 60000 || age < -5000) {
+      incomingCommunityCalls.delete(row.id);
       renderIncomingCalls();
-      if (communityDialog?.hidden) {
-        const host = $("#chat-notification-stack");
-        if (host) {
-          const toast = document.createElement("button");
-          toast.type = "button";
-          toast.className = "chat-notification-toast";
-          const title = document.createElement("strong");
-          title.textContent = String(invite.callerName || "A player").slice(0,18) + " is calling";
-          const body = document.createElement("span");
-          body.textContent = "Open community chat to accept or decline.";
-          toast.append(title,body);
-          toast.addEventListener("click",() => { openCommunityChat(); toast.remove(); });
-          host.appendChild(toast);
-          window.setTimeout(() => toast.remove(),15000);
-          if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
-            try {
-              const notification = new Notification("VEYΛORA · INCOMING CALL", {
-                body:title.textContent + " · " + (invite.callType === "video" ? "Video call" : "Voice call"),
-                tag:"veyaora-incoming-call-" + snapshot.key,
-                requireInteraction:true
-              });
-              notification.onclick = () => { window.focus(); openCommunityChat(); notification.close(); };
-            } catch (_) {}
-          }
+      return;
+    }
+    incomingCommunityCalls.set(row.id,{
+      callerUid:row.caller_uid,
+      calleeUid:row.callee_uid,
+      callerName:row.caller_name || "Player",
+      callType:row.call_type,
+      createdAt:Date.parse(row.created_at),
+      supabase:true
+    });
+    renderIncomingCalls();
+    if (communityDialog?.hidden) {
+      const host = $("#chat-notification-stack");
+      if (host) {
+        const toast = document.createElement("button");
+        toast.type = "button";
+        toast.className = "chat-notification-toast";
+        const title = document.createElement("strong");
+        title.textContent = String(row.caller_name || "A player").slice(0,18) + " is calling";
+        const body = document.createElement("span");
+        body.textContent = "Open community chat to accept or decline.";
+        toast.append(title,body);
+        toast.addEventListener("click",() => { openCommunityChat(); toast.remove(); });
+        host.appendChild(toast);
+        window.setTimeout(() => toast.remove(),15000);
+        if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+          try {
+            const notification = new Notification("VEYΛORA · INCOMING CALL",{
+              body:title.textContent + " · " + (row.call_type === "video" ? "Video call" : "Voice call"),
+              tag:"veyaora-incoming-call-" + row.id,
+              requireInteraction:true
+            });
+            notification.onclick = () => { window.focus(); openCommunityChat(); notification.close(); };
+          } catch (_) {}
         }
       }
-    });
-    incomingCallsRef.on("child_removed",snapshot => {
-      incomingCommunityCalls.delete(snapshot.key);
-      renderIncomingCalls();
-    });
+    }
+  }
+
+  async function watchIncomingCommunityCalls() {
+    if (!callSupabase || !callSupabaseUser || incomingCallsChannel) return;
+    incomingCallsChannel = callSupabase.channel("veyaora-incoming-" + callSupabaseUser.id)
+      .on("postgres_changes",{
+        event:"INSERT",schema:"public",table:"veyaora_call_invites",
+        filter:"callee_uid=eq." + callSupabaseUser.id
+      },payload => addIncomingSupabaseCall(payload.new))
+      .on("postgres_changes",{
+        event:"UPDATE",schema:"public",table:"veyaora_call_invites",
+        filter:"callee_uid=eq." + callSupabaseUser.id
+      },payload => {
+        if (payload.new?.status !== "ringing") {
+          incomingCommunityCalls.delete(payload.new?.id);
+          renderIncomingCalls();
+        } else addIncomingSupabaseCall(payload.new);
+      })
+      .subscribe(status => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.error("[VEYΛORA CALLS] Incoming-call subscription:",status);
+        }
+      });
+
+    const {data,error} = await callSupabase.from("veyaora_call_invites")
+      .select("*")
+      .eq("callee_uid",callSupabaseUser.id)
+      .eq("status","ringing")
+      .gte("created_at",new Date(Date.now()-60000).toISOString())
+      .order("created_at",{ascending:false});
+    if (error) {
+      console.error("[VEYΛORA CALLS] Could not load pending invites:",error);
+      return;
+    }
+    (data || []).forEach(addIncomingSupabaseCall);
   }
 
   function attachRemoteMedia(stream,callType) {
@@ -1113,12 +1188,19 @@
   function createCallPeer(call) {
     const pc = new RTCPeerConnection(rtcConfig);
     call.pc = pc;
-    pc.onicecandidate = event => {
-      if (!event.candidate || !activeCall || activeCall.id !== call.id) return;
-      const path = call.role === "caller" ? "callerCandidates" : "calleeCandidates";
-      call.callRef.child(path).push().set(event.candidate.toJSON()).catch(() => {
-        setCallStatus("NETWORK SIGNALING FAILED.");
+    pc.onicecandidate = async event => {
+      if (!event.candidate || !activeCall || activeCall.id !== call.id || !callSupabaseUser) return;
+      const {error} = await callSupabase.from("veyaora_call_signals").insert({
+        call_id:call.id,
+        sender_uid:callSupabaseUser.id,
+        recipient_uid:call.peerSupabaseUid,
+        signal_kind:"ice",
+        payload:event.candidate.toJSON()
       });
+      if (error) {
+        console.error("[VEYΛORA CALLS] ICE candidate publish failed:",error);
+        setCallStatus("NETWORK SIGNALING FAILED.");
+      }
     };
     call.remoteStream = call.remoteStream || new MediaStream();
     pc.ontrack = event => {
@@ -1137,19 +1219,42 @@
     return pc;
   }
 
-  function listenForIce(call,remotePath) {
-    const ref = call.callRef.child(remotePath);
-    call.remoteCandidatesRef = ref;
+  function listenForIce(call) {
     call.pendingCandidates = [];
-    ref.on("child_added",async snapshot => {
-      const value = snapshot.val();
-      if (!value || !value.candidate || !call.pc) return;
+    call.seenSignalIds = new Set();
+    const receiveSignal = async signal => {
+      if (!signal || signal.recipient_uid !== callSupabaseUser?.id || signal.signal_kind !== "ice" ||
+          call.seenSignalIds.has(signal.id) || !call.pc) return;
+      call.seenSignalIds.add(signal.id);
+      const value = signal.payload;
+      if (!value || !value.candidate) return;
       const candidate = new RTCIceCandidate(value);
       if (!call.pc.remoteDescription) call.pendingCandidates.push(candidate);
       else {
-        try { await call.pc.addIceCandidate(candidate); } catch (_) {}
+        try { await call.pc.addIceCandidate(candidate); } catch (error) {
+          console.warn("[VEYΛORA CALLS] ICE candidate rejected:",error);
+        }
       }
-    });
+    };
+    call.signalChannel = callSupabase.channel("veyaora-signals-" + call.id)
+      .on("postgres_changes",{
+        event:"INSERT",schema:"public",table:"veyaora_call_signals",
+        filter:"call_id=eq." + call.id
+      },payload => receiveSignal(payload.new))
+      .subscribe(status => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setCallStatus("SIGNALING CONNECTION INTERRUPTED.");
+        }
+      });
+    callSupabase.from("veyaora_call_signals")
+      .select("id,recipient_uid,signal_kind,payload")
+      .eq("call_id",call.id)
+      .eq("recipient_uid",callSupabaseUser.id)
+      .order("id",{ascending:true})
+      .then(({data,error}) => {
+        if (error) console.warn("[VEYΛORA CALLS] Could not load queued ICE candidates:",error);
+        (data || []).forEach(receiveSignal);
+      });
   }
 
   async function flushPendingIce(call) {
@@ -1162,20 +1267,37 @@
   }
 
   function watchActiveCallStatus(call) {
-    call.statusRef = call.callRef.child("status");
-    call.statusRef.on("value",snapshot => {
-      const status = snapshot.val();
-      if (!activeCall || activeCall.id !== call.id) return;
-      if (status === "accepted") setCallStatus("PLAYER ACCEPTED · CONNECTING...");
-      if (status === "declined") {
-        setCallStatus("CALL DECLINED.");
-        cleanupCommunityCall(call.role === "caller");
-      }
-      if (status === "ended") {
-        setCallStatus("CALL ENDED.");
-        cleanupCommunityCall(call.role === "caller");
-      }
-    });
+    call.stateChannel = callSupabase.channel("veyaora-call-state-" + call.id + "-" + call.role)
+      .on("postgres_changes",{
+        event:"UPDATE",schema:"public",table:"veyaora_call_invites",
+        filter:"id=eq." + call.id
+      },async payload => {
+        const row = payload.new || {};
+        if (!activeCall || activeCall.id !== call.id) return;
+        if (call.role === "caller" && row.answer && !call.pc.remoteDescription) {
+          try {
+            await call.pc.setRemoteDescription(new RTCSessionDescription(row.answer));
+            await flushPendingIce(call);
+          } catch (error) {
+            console.error("[VEYΛORA CALLS] Answer could not be applied:",error);
+            setCallStatus("COULDN’T CONNECT THE CALL ANSWER.");
+          }
+        }
+        if (row.status === "accepted") setCallStatus("PLAYER ACCEPTED · CONNECTING...");
+        if (row.status === "declined") {
+          setCallStatus("CALL DECLINED.");
+          cleanupCommunityCall(false);
+        }
+        if (row.status === "ended") {
+          setCallStatus("CALL ENDED.");
+          cleanupCommunityCall(false);
+        }
+      })
+      .subscribe(status => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setCallStatus("CALL STATUS CONNECTION INTERRUPTED.");
+        }
+      });
   }
 
   function showActiveCall(call) {
@@ -1200,9 +1322,8 @@
     const call = activeCall;
     if (!call) return;
     activeCall = null;
-    if (call.statusRef) call.statusRef.off();
-    if (call.remoteCandidatesRef) call.remoteCandidatesRef.off();
-    if (call.answerRef) call.answerRef.off();
+    if (call.stateChannel) callSupabase?.removeChannel(call.stateChannel).catch(() => {});
+    if (call.signalChannel) callSupabase?.removeChannel(call.signalChannel).catch(() => {});
     if (call.timeout) window.clearTimeout(call.timeout);
     if (call.pc) {
       call.pc.onicecandidate = null;
@@ -1217,13 +1338,9 @@
     $("#community-remote-audio").srcObject = null;
     if (callPanel && !keepPanel) callPanel.hidden = true;
     renderOnlinePlayers(onlinePresenceSnapshot);
-    if (removeRecord && call.role === "caller") {
-      call.callRef.remove().catch(() => {});
-      communityDb?.ref("incomingCalls/" + call.peerUid + "/" + call.id).remove().catch(() => {});
-    }
   }
 
-  async function startCommunityCall(peerUid,peerName,callType) {
+  async function startCommunityCall(peerUid,peerName,callType,peerSupabaseUid) {
     if (activeCall || activeGroupCall) {
       setCallStatus("YOU ARE ALREADY IN A CALL.");
       return;
@@ -1232,128 +1349,143 @@
       setCallStatus("THIS BROWSER DOES NOT SUPPORT WEBRTC CALLS.");
       return;
     }
+    if (!callSupabaseUser || !peerSupabaseUid) {
+      setCallStatus("CALL SERVICE NOT READY · RELOAD VEYΛORA AND TRY AGAIN.");
+      return;
+    }
     let stream;
+    let call = null;
     try {
       setCallStatus("REQUESTING " + (callType === "video" ? "CAMERA + MICROPHONE" : "MICROPHONE") + " PERMISSION...");
       stream = await getCallMedia(callType);
-      const callRef = communityDb.ref("calls").push();
-      const call = activeCall = {
-        id:callRef.key,callRef,role:"caller",peerUid,peerName,callType,stream,pc:null,
-        timeout:null,statusRef:null,remoteCandidatesRef:null,answerRef:null,pendingCandidates:[]
+      const {data:invite,error:inviteError} = await callSupabase.from("veyaora_call_invites").insert({
+        caller_uid:callSupabaseUser.id,
+        callee_uid:peerSupabaseUid,
+        caller_name:getProfile(activePlayer).displayName,
+        call_type:callType,
+        status:"ringing"
+      }).select("*").single();
+      if (inviteError) throw inviteError;
+      call = activeCall = {
+        id:invite.id,
+        role:"caller",
+        peerUid,
+        peerSupabaseUid,
+        peerName,
+        callType,
+        stream,
+        pc:null,
+        timeout:null,
+        stateChannel:null,
+        signalChannel:null,
+        pendingCandidates:[]
       };
-      await callRef.child("callerUid").set(communityUser.uid);
-      await callRef.child("calleeUid").set(peerUid);
-      await callRef.child("callerName").set(getProfile(activePlayer).displayName);
-      await callRef.child("callType").set(callType);
-      await callRef.child("createdAt").set(firebase.database.ServerValue.TIMESTAMP);
-      const createdAtSnapshot = await callRef.child("createdAt").once("value");
-      const createdAt = createdAtSnapshot.val();
-      await callRef.child("status").set("ringing");
-      call.callRef.child("status").onDisconnect().set("ended");
       showActiveCall(call);
       await refreshTurnIceServers();
-      if (!turnCredentialsLoaded) setCallStatus("CONNECTING · TURN RELAY UNAVAILABLE, TRYING DIRECT NETWORK...");
+      if (!turnCredentialsLoaded) setCallStatus("CONNECTING · TURN RELAY NOT CONFIGURED, TRYING DIRECT NETWORK...");
       const pc = createCallPeer(call);
       stream.getTracks().forEach(track => pc.addTrack(track,stream));
-      // Always negotiate a video receive slot for video calls. If this caller's
-      // camera is unavailable, the other participant can still send video.
       if (callType === "video" && !stream.getVideoTracks().length) {
         pc.addTransceiver("video",{direction:"recvonly"});
       }
-      listenForIce(call,"calleeCandidates");
-      call.answerRef = callRef.child("answer");
-      call.answerRef.on("value",async snapshot => {
-        if (!snapshot.exists() || !activeCall || activeCall.id !== call.id || pc.remoteDescription) return;
-        try {
-          await pc.setRemoteDescription(new RTCSessionDescription(snapshot.val()));
-          await flushPendingIce(call);
-        } catch (_) { setCallStatus("COULDN’T CONNECT THE CALL ANSWER."); }
-      });
+      listenForIce(call);
       watchActiveCallStatus(call);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      await callRef.child("offer").set({type:offer.type,sdp:offer.sdp});
-      await communityDb.ref("incomingCalls/" + peerUid + "/" + call.id).set({
-        callerUid:communityUser.uid,calleeUid:peerUid,
-        callerName:getProfile(activePlayer).displayName,callType,
-        createdAt
-      });
+      const {error:offerError} = await callSupabase.from("veyaora_call_invites")
+        .update({offer:{type:offer.type,sdp:offer.sdp}})
+        .eq("id",call.id)
+        .eq("caller_uid",callSupabaseUser.id);
+      if (offerError) throw offerError;
       call.timeout = window.setTimeout(async () => {
         if (activeCall?.id !== call.id) return;
-        const status = (await callRef.child("status").once("value")).val();
-        if (status === "ringing") {
-          await callRef.child("status").set("ended").catch(() => {});
+        const {data,error} = await callSupabase.from("veyaora_call_invites")
+          .select("status").eq("id",call.id).maybeSingle();
+        if (!error && data?.status === "ringing") {
+          await callSupabase.from("veyaora_call_invites").update({status:"ended"}).eq("id",call.id);
           setCallStatus("NO ANSWER · CALL ENDED.");
-          cleanupCommunityCall(true);
+          cleanupCommunityCall(false);
         }
       },45000);
     } catch (error) {
       stream?.getTracks().forEach(track => track.stop());
-      if (activeCall?.role === "caller") cleanupCommunityCall(true,true);
+      if (call && activeCall?.id === call.id) cleanupCommunityCall(false,true);
       const detail = String(error?.code || error?.name || error?.message || error || "UNKNOWN ERROR").slice(0,110);
       setCallStatus("CALL FAILED · " + detail.toUpperCase());
     }
   }
 
   async function acceptCommunityCall(callId) {
-    if (activeCall || activeGroupCall) return;
-    const invite = incomingCommunityCalls.get(callId);
-    if (!invite || invite.calleeUid !== communityUser?.uid) return;
+    if (activeCall || activeGroupCall || !callSupabaseUser) return;
+    const invitePreview = incomingCommunityCalls.get(callId);
+    if (!invitePreview || invitePreview.calleeUid !== callSupabaseUser.id) return;
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
       setCallStatus("THIS BROWSER DOES NOT SUPPORT WEBRTC CALLS.");
       return;
     }
-    const callRef = communityDb.ref("calls/" + callId);
     let stream;
+    let call = null;
     try {
-      setCallStatus("REQUESTING " + (invite.callType === "video" ? "CAMERA + MICROPHONE" : "MICROPHONE") + " PERMISSION...");
-      stream = await getCallMedia(invite.callType);
-      const snapshot = await callRef.once("value");
-      const data = snapshot.val();
-      if (!data || data.calleeUid !== communityUser.uid || data.status !== "ringing" || !data.offer) {
+      setCallStatus("REQUESTING " + (invitePreview.callType === "video" ? "CAMERA + MICROPHONE" : "MICROPHONE") + " PERMISSION...");
+      stream = await getCallMedia(invitePreview.callType);
+      const {data,error:loadError} = await callSupabase.from("veyaora_call_invites")
+        .select("*").eq("id",callId).eq("callee_uid",callSupabaseUser.id).single();
+      if (loadError) throw loadError;
+      if (!data || data.status !== "ringing" || !data.offer ||
+          Date.now()-Date.parse(data.created_at) > 60000) {
         stream.getTracks().forEach(track => track.stop());
         incomingCommunityCalls.delete(callId);
         renderIncomingCalls();
         setCallStatus("THIS CALL IS NO LONGER AVAILABLE.");
         return;
       }
-      const call = activeCall = {
-        id:callId,callRef,role:"callee",peerUid:invite.callerUid,peerName:invite.callerName || "Player",
-        callType:invite.callType,stream,pc:null,timeout:null,statusRef:null,remoteCandidatesRef:null,
-        answerRef:null,pendingCandidates:[]
+      call = activeCall = {
+        id:callId,
+        role:"callee",
+        peerUid:data.caller_uid,
+        peerSupabaseUid:data.caller_uid,
+        peerName:data.caller_name || "Player",
+        callType:data.call_type,
+        stream,
+        pc:null,
+        timeout:null,
+        stateChannel:null,
+        signalChannel:null,
+        pendingCandidates:[]
       };
       showActiveCall(call);
       const pc = createCallPeer(call);
+      listenForIce(call);
       await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
-      listenForIce(call,"callerCandidates");
       await flushPendingIce(call);
       stream.getTracks().forEach(track => pc.addTrack(track,stream));
-      // The caller now always offers a video m-line for video calls, even when
-      // their own camera is unavailable, so this side can still send its camera.
       watchActiveCallStatus(call);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      await callRef.child("answer").set({type:answer.type,sdp:answer.sdp});
-      await callRef.child("status").set("accepted");
-      await communityDb.ref("incomingCalls/" + communityUser.uid + "/" + callId).remove();
+      const {error:answerError} = await callSupabase.from("veyaora_call_invites")
+        .update({answer:{type:answer.type,sdp:answer.sdp},status:"accepted"})
+        .eq("id",callId)
+        .eq("callee_uid",callSupabaseUser.id);
+      if (answerError) throw answerError;
       incomingCommunityCalls.delete(callId);
       renderIncomingCalls();
       setCallStatus("CONNECTING TO " + call.peerName.toUpperCase() + "...");
     } catch (error) {
       stream?.getTracks().forEach(track => track.stop());
-      await callRef.child("status").set("declined").catch(() => {});
-      await communityDb.ref("incomingCalls/" + communityUser.uid + "/" + callId).remove().catch(() => {});
-      if (activeCall?.id === callId) cleanupCommunityCall(false,true);
+      await callSupabase.from("veyaora_call_invites").update({status:"declined"})
+        .eq("id",callId).eq("callee_uid",callSupabaseUser.id);
+      if (call && activeCall?.id === callId) cleanupCommunityCall(false,true);
+      incomingCommunityCalls.delete(callId);
+      renderIncomingCalls();
       const detail = String(error?.code || error?.name || error?.message || error || "UNKNOWN ERROR").slice(0,110);
       setCallStatus("JOIN FAILED · " + detail.toUpperCase());
     }
   }
 
   async function declineCommunityCall(callId) {
-    const invite = incomingCommunityCalls.get(callId);
-    if (!invite) return;
-    await communityDb.ref("calls/" + callId + "/status").set("declined").catch(() => {});
-    await communityDb.ref("incomingCalls/" + communityUser.uid + "/" + callId).remove().catch(() => {});
+    if (!callSupabase || !callSupabaseUser) return;
+    await callSupabase.from("veyaora_call_invites").update({status:"declined"})
+      .eq("id",callId).eq("callee_uid",callSupabaseUser.id);
     incomingCommunityCalls.delete(callId);
     renderIncomingCalls();
   }
@@ -1365,9 +1497,9 @@
       return;
     }
     setCallStatus("ENDING CALL...");
-    await call.callRef.child("status").set("ended").catch(() => {});
-    if (call.role === "caller") cleanupCommunityCall(true);
-    else cleanupCommunityCall(false);
+    await callSupabase.from("veyaora_call_invites").update({status:"ended"})
+      .eq("id",call.id);
+    cleanupCommunityCall(false);
   }
 
   // Group-call launch controls are added to the existing call panel, keeping the original layout.
@@ -1380,7 +1512,7 @@
   $("#community-online-users")?.addEventListener("click",event => {
     const button = event.target.closest("[data-call-kind]");
     if (!button || button.disabled) return;
-    startCommunityCall(button.dataset.callUid,button.dataset.callName,button.dataset.callKind);
+    startCommunityCall(button.dataset.callUid,button.dataset.callName,button.dataset.callKind,button.dataset.callSupabaseUid);
   });
   $("#community-call-mute")?.addEventListener("click",() => {
     if (!activeCall?.stream) return;
@@ -1897,10 +2029,11 @@
       const auth = firebase.auth();
       const db = firebase.database();
       const presence = db.ref("presence/veyaora");
-      communityReady = auth.signInAnonymously().then(() => {
+      communityReady = auth.signInAnonymously().then(async () => {
         communityUser = auth.currentUser;
         if (!communityUser) throw new Error("Anonymous sign-in was not available.");
         communityDb = db;
+        const callIdentity = await initializeSupabaseCalls();
         const mine = presence.child(communityUser.uid);
         communityPresenceRef = mine;
         watchDeviceKickRequests(db, communityUser.uid);
@@ -1919,7 +2052,8 @@
               player:activePlayer,
               name:getProfile(activePlayer).displayName,
               avatar:getProfile(activePlayer).avatar,
-              activity:(gameScreen && !gameScreen.hidden ? "Playing · " + activeGameTitle : "In Arcade").slice(0,40)
+              activity:(gameScreen && !gameScreen.hidden ? "Playing · " + activeGameTitle : "In Arcade").slice(0,40),
+              ...(callIdentity ? {supabaseUid:callIdentity.id} : {})
             }));
           }
         });
@@ -1936,7 +2070,10 @@
           if (communityCount) communityCount.textContent = String(total);
           renderOnlinePlayers(snapshot);
         });
-        watchIncomingCommunityCalls();
+        if (callIdentity) {
+          watchIncomingCommunityCalls();
+          renderOnlinePlayers(onlinePresenceSnapshot);
+        }
         watchGroupInvites();
         updateCommunityPresence();
       }).catch(error => {
